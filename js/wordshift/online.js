@@ -17,7 +17,6 @@ window.FF = window.FF || {};
 
   var R = FF.WordShiftRules;
   var NUDGE_MS = 8000;          // the referee is this late: ask the server to wake it
-  var AUTO_SCORES_MS = 20000;   // the final board moves on to the scores by itself
 
   function t(key, fallback, vars) { return FF.t ? FF.t(key, fallback, vars) : String(fallback).replace(/\{(\w+)\}/g, function (m, k) { return vars && vars[k] != null ? vars[k] : m; }); }
   function G() { return FF.WordShiftGame; }
@@ -29,7 +28,7 @@ window.FF = window.FF || {};
     api.shell.hideTimer();
     if (FF.Race && FF.Race.begin) FF.Race.begin(api.def.id, { rounds: 1, mode: 'parallel' });
     var client = FF.WordShiftClient.create({ room: room, onChange: schedule });
-    var ended = false, pendingDraw = null, nudged = {}, autoScores = null, finishedShown = false;
+    var ended = false, pendingDraw = null, nudged = {}, finishedShown = false;
     var shownKey = null, revealKey = null, lastSeen = null, built = null, surf = null;
 
     var roundChip = g.chip('', 'ws-chip--round');
@@ -55,12 +54,11 @@ window.FF = window.FF || {};
       ended = true;
       clearInterval(ticker);
       if (pendingDraw) clearTimeout(pendingDraw);
-      if (autoScores) clearTimeout(autoScores);
       if (surf) { surf.stop(); surf = null; }
       client.stop();
       if (FF.Race && FF.Race.end) { try { FF.Race.end(); } catch (e) { /* not running */ } }
     }
-    function finish() { if (ended) return; cleanup(); api.end({}); }
+    function finish(summary) { if (ended) return; cleanup(); api.end(summary ? { summary: summary } : {}); }
     function maybeNudge(key, due) {
       if (nudged[key] || !due) return;
       if (client.serverNow() - due < NUDGE_MS) return;
@@ -250,38 +248,16 @@ window.FF = window.FF || {};
       api.audio.play(mineR.done ? 'correct' : 'roundEnd');
     }
 
+    // The referee's result goes straight to the shared end screen; the ranked rows come from the room.
     function showEnd(ws, v) {
       finishedShown = true;
       if (surf) { surf.stop(); surf = null; }
       built = null;
-      FF.ui.clear(stage);
-      clock.textContent = '';
       var rows = (ws.result && ws.result.rows) || [];
       var top = rows[0];
       var meWon = !!top && top.uid === v.uid && !(rows[1] && rows[1].place === 1);
-      var box = FF.ui.div('ws-done ws-recap is-solved');
-      box.appendChild(FF.ui.el('h2', { class: 'ws-h ws-h--xl' }, meWon ? t('wsYouWin', 'You win the race!')
-        : top ? t('wsWinner', '{name} wins the race!', { name: who(top.uid).name }) : t('gsOver', 'Game over')));
-      var list = FF.ui.el('ol', { class: 'ws-race ws-race--final' });
-      rows.forEach(function (r) {
-        var li = FF.ui.el('li', { class: 'ws-race__row' + (r.uid === v.uid ? ' is-me' : '') + (r.place === 1 ? ' is-done' : '') });
-        li.appendChild(FF.ui.span('ws-race__place', String(r.place)));
-        li.appendChild(FF.ui.span('ws-race__name', who(r.uid).name));
-        li.appendChild(FF.ui.span('ws-race__meta', t('wsWinsN', '{n} won', { n: r.wins || 0 })));
-        li.appendChild(FF.ui.span('ws-race__pts', FF.util.formatNumber(r.points || 0)));
-        list.appendChild(li);
-      });
-      box.appendChild(list);
-      var go = FF.ui.el('button', { type: 'button', class: 'ws-btn ws-btn--go' });
-      if (FF.Icons && FF.Icons.icon) go.appendChild(FF.Icons.icon('trophy'));
-      go.appendChild(FF.ui.span('', t('srtSeeScores', 'See scores')));
-      go.addEventListener('click', function () { api.audio.play('click'); finish(); });
-      box.appendChild(go);
-      stage.appendChild(box);
       api.audio.play(meWon ? 'winner' : 'roundEnd');
-      if (meWon && g.animationsOn() && FF.Confetti) FF.Confetti.burst(100);
-      if (FF.Nav && FF.Nav.focusFirst) FF.Nav.focusFirst(box);
-      if (!autoScores) autoScores = setTimeout(finish, AUTO_SCORES_MS);
+      finish(g.roomEndSummary(rows, ws.settings, { uid: v.uid, nameOf: function (uid) { return who(uid).name; } }));
     }
 
     render();

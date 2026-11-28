@@ -116,6 +116,77 @@ window.FF = window.FF || {};
     el.classList.add(cls);
   }
 
+  /* ================= the end screen ================= */
+
+  function titleOf(run) {
+    return run.solved ? t('wsDoneTitle', 'Shifted!')
+      : run.reason === 'time' ? t('wsTimeUp', 'Time’s up') : run.reason === 'moves' ? t('wsTooMany', 'Out of moves') : t('wsGaveUp', 'Puzzle over');
+  }
+
+  /* What the end screen shows after the puzzles of one run. Pure.
+     runs: [{ from, to, solved, moves, shortest, ms, score, invalid, reason }]; opts.places: a Promise of the leaderboard places. */
+  function endSummary(runs, cfg, opts) {
+    var sum = function (k) { return runs.reduce(function (n, r) { return n + (r[k] || 0); }, 0); };
+    var solvedN = runs.filter(function (r) { return r.solved; }).length;
+    var many = runs.length > 1;
+    var s = {
+      kicker: t('wsName', 'WordShift') + ' · ' + modeName(cfg.mode) + ' · ' + levelName(cfg.level),
+      headline: many ? t('wsNSolved', '{n} of {total} puzzles solved', { n: solvedN, total: runs.length }) : titleOf(runs[0]),
+      stats: []
+    };
+    if (many) s.stats.push({ icon: 'check', label: t('wsSolvedLabel', 'Solved'), value: solvedN + '/' + runs.length });
+    s.stats.push({ icon: 'arrows-left-right', label: t('wsMoves', 'Moves'), value: String(sum('moves')) });
+    s.stats.push({ icon: 'target', label: t('wsShortest', 'Shortest'), value: String(sum('shortest')) });
+    s.stats.push({ icon: 'timer', label: t('wsTime', 'Time'), value: clockText(sum('ms')) });
+    var notes = [];
+    var invalid = sum('invalid');
+    if (!many && runs[0].solved) {
+      var extra = runs[0].moves - runs[0].shortest;
+      notes.push(extra <= 0 ? t('wsPerfect', 'A perfect path: as short as it gets.') : t('wsExtra', '{n} more than the shortest path.', { n: extra }));
+    }
+    if (invalid) notes.push(invalid === 1 ? t('wsMissedOne', 'That includes 1 refused try.') : t('wsMissedN', 'That includes {n} refused tries.', { n: invalid }));
+    if (notes.length) s.note = notes.join(' ');
+    if (many) {
+      s.rounds = runs.map(function (r) {
+        return { label: r.from + ' → ' + r.to, mark: r.solved ? 'right' : 'wrong', note: movesText(r.moves), points: r.score };
+      });
+    }
+    if (opts && opts.places) s.places = opts.places;
+    return s;
+  }
+
+  /* The same for an online race. rows: the referee's ranked rows; who: { uid, nameOf(uid) }. Pure. */
+  function roomEndSummary(rows, settings, who) {
+    var top = rows[0];
+    var meWon = !!top && top.uid === who.uid && !(rows[1] && rows[1].place === 1);
+    var s = {
+      kicker: t('wsName', 'WordShift') + ' · ' + t('wsRace', 'Race') + ' · ' + levelName(settings.level),
+      headline: meWon ? t('wsYouWin', 'You win the race!') : top ? t('wsWinner', '{name} wins the race!', { name: who.nameOf(top.uid) }) : t('gsOver', 'Game over'),
+      lines: {}
+    };
+    rows.forEach(function (r) { s.lines[r.uid] = t('wsWinsN', '{n} won', { n: r.wins || 0 }); });
+    return s;
+  }
+
+  /* This player's leaderboard places for one finished puzzle, as [{ period, rank }]. Never rejects. */
+  function placesOf(places) {
+    var LB = FF.Leaderboards;
+    if (!places || !places.length || !LB) return Promise.resolve([]);
+    var uid = (FF.Auth && FF.Auth.user && FF.Auth.user() || {}).uid;
+    return Promise.all(places.map(function (pl) {
+      return LB.rankIn(LB.path('wordShift', pl.period), uid, LB.threshold()).then(function (rank) { return { period: pl.period, best: pl.best, rank: rank }; });
+    })).then(function (list) { return list.filter(function (x) { return x.rank; }); }).catch(function () { return []; });
+  }
+
+  /* One list for the whole run: the best rank in each period. */
+  function mergePlaces(lists) {
+    var best = {};
+    lists.forEach(function (list) {
+      list.forEach(function (p) { if (!best[p.period] || p.rank < best[p.period].rank) best[p.period] = p; });
+    });
+    return Object.keys(best).map(function (k) { return best[k]; });
+  }
+
   /* ================= setup ================= */
 
   function setupScreen(api, onGo) {
@@ -601,15 +672,8 @@ window.FF = window.FF || {};
 
     function doneCard(solved, r) {
       api.scoring.add(me.id, r.score, solved ? { correct: true } : { wrong: true });
-      if (r.places && r.places.length && FF.Leaderboards) {
-        var lines = r.places.map(function (pl) { return { period: pl.period, best: pl.best }; });
-        Promise.all(lines.map(function (pl) {
-          return FF.Leaderboards.rankIn(FF.Leaderboards.path('wordShift', pl.period), (FF.Auth && FF.Auth.user && FF.Auth.user() || {}).uid, FF.Leaderboards.threshold())
-            .then(function (rank) { pl.rank = rank; return pl; });
-        })).then(function (ranked) {
-          ranked = ranked.filter(function (x) { return x.rank; });
-          if (ranked.length) FF.Leaderboards.celebrate({ game: 'wordShift', places: ranked });
-        }).catch(function () { /* offline */ });
+      if (opts.onResult) {
+        opts.onResult({ from: p.s, to: p.t, solved: solved, moves: tries.length, shortest: r.shortest, ms: r.ms, score: r.score, invalid: invalid, reason: r.reason }, placesOf(r.places));
       }
       var card = FF.ui.div('ws-done' + (solved ? ' is-solved' : ''));
       card.appendChild(FF.ui.el('h2', { class: 'ws-h ws-h--xl' }, solved ? t('wsDoneTitle', 'Shifted!')
@@ -683,7 +747,14 @@ window.FF = window.FF || {};
 
   function session(api, cfg, first) {
     var lastPuzzle = null;
-    function done() { api.end({ results: api.scoring.results ? api.scoring.results().results : [] }); }
+    var runs = [], placeLists = [];
+    function done() {
+      var places = Promise.all(placeLists).then(mergePlaces);
+      api.end({
+        results: api.scoring.results ? api.scoring.results().results : [],
+        summary: runs.length ? endSummary(runs, cfg, { places: places }) : undefined
+      });
+    }
     function run(p, extra) {
       lastPuzzle = p;
       FF.LetterRush.whenReady(api, function () {
@@ -691,6 +762,7 @@ window.FF = window.FF || {};
         playPuzzle(api, p, {
           mode: cfg.mode, seconds: cfg.seconds, daily: extra && extra.daily || null,
           onDone: done,
+          onResult: function (run, places) { runs.push(run); placeLists.push(places); },
           onNext: extra && extra.single ? null : function () { run(R.pick(puzzles(), cfg.level, seenGet(), rand0)); },
           onReplay: extra && extra.single ? null : function () { run(lastPuzzle); }
         });
@@ -734,6 +806,7 @@ window.FF = window.FF || {};
     defaultMode: 'solo',
     leaderboard: true,
     serverScored: true,
+    setup: true,
     howToPlay: [
       'You get a start word and a target word with the same number of letters.',
       'Tap a letter, then tap its new letter. It is checked at once: no Enter needed.',
@@ -758,10 +831,14 @@ window.FF = window.FF || {};
         session(api, R.STANDARD, { puzzle: R.pick(puzzles(), 'normal', [], rand0), single: true });
         return;
       }
-      setupScreen(api, function (cfg, first) {
-        if (!stillShown(api)) return;
-        if (!R.isStandard(cfg)) api.config.customRules = true;
-        session(api, cfg, first ? { puzzle: first.puzzle, daily: first.daily, single: true } : null);
+      FF.GameUI.setupOrReplay(api, {
+        key: SETUP_KEY, sanitize: R.sanitize,
+        show: function (go) { setupScreen(api, go); },
+        play: function (cfg, first) {
+          if (!stillShown(api)) return;
+          if (!R.isStandard(cfg)) api.config.customRules = true;
+          session(api, cfg, first ? { puzzle: first.puzzle, daily: first.daily, single: true } : null);
+        }
       });
     }
   });
@@ -769,6 +846,6 @@ window.FF = window.FF || {};
   FF.WordShiftGame = {
     frame: frame, tileRow: tileRow, chip: chip, levelName: levelName, clockText: clockText,
     movesText: movesText, retrigger: retrigger, animationsOn: animationsOn, REASONS: REASONS, isWord: isWord, room: ROOM,
-    surface: surface, solution: solution, goalCard: goalCard
+    surface: surface, solution: solution, goalCard: goalCard, endSummary: endSummary, roomEndSummary: roomEndSummary
   };
 })();

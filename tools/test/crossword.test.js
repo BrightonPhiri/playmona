@@ -213,3 +213,57 @@ test('crossword turns: a word scores for whoever solved it and passes the turn',
   assertEqual(s.cur, 0, 'wraps round');
   assertEqual(s.points, { a: 30, c: 20 });
 });
+
+/* ---------- one end screen, one settings screen ---------- */
+
+const fs = require('fs');
+const pathMod = require('path');
+function loadGame() {
+  const FF = loadFF(['js/core.js', 'js/i18n.js', 'js/crossword/rules.js', 'js/crossword/cursor.js']);
+  FF.__defs = [];
+  FF.registerGame = function (def) { FF.__defs.push(def); };
+  require('vm').runInContext(fs.readFileSync(pathMod.join(__dirname, '..', '..', 'js/games/crossword.js'), 'utf8'), FF.__sandbox, { filename: 'crossword.js' });
+  return FF;
+}
+
+test('crossword: endSummary carries what the old finish screen showed', function () {
+  const FF = loadGame();
+  const G = FF.CrosswordGame;
+  const base = { cfg: { level: 'easy', pack: 'animals', checking: 'on' }, pack: 'animals', mode: 'solo', ms: 125000, res: { points: 16, stars: 3 }, rows: P.rows };
+  const s = G.endSummary(Object.assign({ best: { isNew: true } }, base));
+  assertEqual([s.kicker, s.headline], ['Animals · Easy', 'Solved!']);
+  assertEqual(s.stats.map((x) => x.label + '=' + x.value), ['Time=2:05', 'Points=16', 'Stars=3/3']);
+  assertEqual(s.best, { isNew: true });
+  assertEqual([typeof s.panel.draw, s.panel.title], ['function', 'Your grid']);
+  const slow = G.endSummary(Object.assign({ best: { value: 99000 } }, base));
+  assertEqual(slow.best.value, 99000);
+  assertEqual(slow.best.text, 'Your best time: 1:39');
+  const ex = G.endSummary(Object.assign({}, base, { cfg: { level: 'hard', pack: 'mixed', checking: 'expert' }, pack: 'mixed' }));
+  assertEqual(ex.kicker, 'Mixed · Hard · Expert');
+  const turn = G.endSummary(Object.assign({}, base, { mode: 'turn', words: 6 }));
+  assertEqual(turn.stats.map((x) => x.label + '=' + x.value), ['Time=2:05', 'Words=6', 'Stars=3/3']);
+});
+
+test('crossword: roomEndSummary names the winner, the team words and each player\'s line', function () {
+  const FF = loadGame();
+  const G = FF.CrosswordGame;
+  const name = (uid) => ({ a: 'Amy', b: 'Ben' })[uid];
+  const rows = [{ uid: 'a', place: 1, ms: 61000, points: 10 }, { uid: 'b', place: 2, words: 3, points: 4 }];
+  const race = G.roomEndSummary({ rows: rows, winners: ['a'], answers: 'CAMEL/O#A#I' }, { play: 'race', level: 'easy', checking: 'on' }, { uid: 'b', total: 6, nameOf: name });
+  assertEqual([race.kicker, race.headline], ['Race · Easy', 'Amy wins!']);
+  assertEqual(race.lines, { a: '1:01', b: '3 words' });
+  assertEqual(typeof race.panel.draw, 'function');
+  const coop = G.roomEndSummary({ rows: rows, winners: [], solved: true, answers: 'CAMEL' }, { play: 'coop', level: 'easy', checking: 'on' }, { uid: 'a', total: 6, nameOf: name });
+  assertEqual(coop.headline, 'Solved together!');
+  assertEqual(coop.note, '3 of 6 words solved');
+});
+
+test('crossword: has its own setup and replays the saved one', function () {
+  const FF = loadGame();
+  assertEqual(FF.__defs[0].setup, true);
+  let seen = null;
+  FF.GameUI = Object.assign({}, FF.GameUI || {}, { setupOrReplay: function (a, o) { seen = o; } });
+  FF.data = { crosswords: [P] };
+  FF.__defs[0].start({ config: {}, shell: {} });
+  assertEqual([seen && seen.key, seen && seen.sanitize === FF.CrosswordRules.sanitize], ['crossword:setup', true]);
+});

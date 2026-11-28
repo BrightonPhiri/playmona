@@ -106,20 +106,6 @@ window.FF = window.FF || {};
   }
   function restart(node, cls) { node.classList.remove(cls); void node.offsetWidth; node.classList.add(cls); }
 
-  function countUp(el, to, ms, fmt) {
-    fmt = fmt || function (v) { return FF.util.formatNumber(v); };
-    if (!animationsOn()) { el.textContent = fmt(to); return; }
-    var start = Date.now(), seen = false;
-    (function tick() {
-      var p = Math.min(1, (Date.now() - start) / ms);
-      el.textContent = fmt(Math.round(to * (1 - Math.pow(1 - p, 3))));
-      // The number is often built before its card is on the page: keep going until it has
-      // been shown, and stop only once it has been taken away again.
-      if (el.isConnected) seen = true;
-      if (p < 1 && (el.isConnected || !seen)) setTimeout(tick, 30);
-    })();
-  }
-
   function soundButton() {
     var b = FF.ui.el('button', { type: 'button', class: 'cw-iconbtn' });
     function sync() {
@@ -317,6 +303,76 @@ window.FF = window.FF || {};
     }
     sync();
     if (FF.Nav && FF.Nav.focusFirst) FF.Nav.focusFirst(panel);
+  }
+
+  /* ================= the end screen ================= */
+
+  function isStandard(cfg) {
+    var c = R.sanitize(cfg);
+    return c.level === R.STANDARD.level && c.pack === R.STANDARD.pack && c.checking === R.STANDARD.checking;
+  }
+
+  /* The solved grid, drawn into the end screen's panel. rows: the solution, '#' for a block. */
+  function gridPanel(rows) {
+    return {
+      title: t('cwYourGrid', 'Your grid'),
+      draw: function (el) {
+        var n = rows.length;
+        var grid = FF.ui.el('div', { class: 'cw-endgrid', role: 'img', 'aria-label': t('cwGrid', 'Crossword grid') });
+        grid.style.setProperty('--n', String(n));
+        rows.forEach(function (row) {
+          for (var c = 0; c < n; c++) {
+            var ch = row.charAt(c);
+            var block = !ch || ch === '#';
+            grid.appendChild(FF.ui.span('cw-endgrid__cell' + (block ? ' is-block' : ''), block ? '' : ch.toUpperCase()));
+          }
+        });
+        el.appendChild(grid);
+      }
+    };
+  }
+
+  /* What the end screen shows after a solo or same-phone puzzle. Pure.
+     o: { cfg, pack, mode, ms, res: { points, stars }, words, rows, best: { isNew } | { value } } */
+  function endSummary(o) {
+    var turn = o.mode === 'turn';
+    var s = {
+      kicker: packName(o.pack) + ' · ' + levelName(o.cfg.level) + (o.cfg.checking === 'expert' ? ' · ' + t('cwExpert', 'Expert') : ''),
+      headline: t('cwSolved', 'Solved!'),
+      stats: [{ icon: 'timer', label: t('cwTime', 'Time'), value: clock(o.ms) }]
+    };
+    if (turn) s.stats.push({ icon: 'list-numbers', label: t('cwWords', 'Words'), value: String(o.words || 0) });
+    else s.stats.push({ icon: 'star', label: t('points', 'Points'), value: String(o.res.points) });
+    s.stats.push({ icon: 'star', label: t('cwStars', 'Stars'), value: o.res.stars + '/3' });
+    if (o.best) {
+      s.best = o.best;
+      if (!o.best.isNew && o.best.value != null) s.best.text = t('cwYourBestTime', 'Your best time: {time}', { time: clock(o.best.value) });
+    }
+    if (o.rows && o.rows.length) s.panel = gridPanel(o.rows);
+    return s;
+  }
+
+  /* The same for an online match. res: the referee's result; who: { uid, total, nameOf(uid) }. Pure. */
+  function roomEndSummary(res, settings, who) {
+    var coop = settings.play === 'coop';
+    var winners = res.winners || [];
+    var meWon = winners.indexOf(who.uid) >= 0 && !res.draw;
+    var s = {
+      kicker: (coop ? t('cwCoop', 'Co-op') : t('cwRace', 'Race')) + ' · ' + levelName(settings.level) + (settings.checking === 'expert' ? ' · ' + t('cwExpert', 'Expert') : ''),
+      headline: coop ? (res.solved ? t('cwSolvedTogether', 'Solved together!') : t('cwTimeUp', "Time's up!"))
+        : res.draw ? t('cwDraw', "It's a draw!") : meWon ? t('cwYouWin', 'You win!') : t('cwWins', '{name} wins!', { name: who.nameOf(winners[0]) }),
+      lines: {}
+    };
+    if (coop) {
+      var team = (res.rows || []).reduce(function (n, r) { return n + (r.words || 0); }, 0);
+      s.note = t('cwTeamWords', '{n} of {total} words solved', { n: team, total: who.total });
+    }
+    (res.rows || []).forEach(function (r) {
+      s.lines[r.uid] = r.ms != null ? clock(r.ms) : t('cwNWords', '{n} words', { n: r.words || 0 });
+    });
+    var answers = String(res.answers || '').split('/');
+    if (answers.length > 1) s.panel = gridPanel(answers);
+    return s;
   }
 
   /* ================= players ================= */
@@ -600,7 +656,6 @@ window.FF = window.FF || {};
     // The daily puzzle is the same for everyone. Any other run gets a puzzle this device has not
     // seen yet; a run that may become a challenge records which one, so the friend gets it too.
     var fixed = !!config.daily || !!config.challenge;
-    var shared = fixed || !!config.sharedDeal;   // no "Next puzzle": one puzzle is the whole run
     var puzzle = fixedId ? FF.data.crosswords.filter(function (p) { return p.id === fixedId; })[0] : null;
     if (puzzle) cfg = R.sanitize({ level: puzzle.level, pack: puzzle.pack, checking: cfg.checking });
     else puzzle = R.pick(FF.data.crosswords, Object.assign({}, cfg, { sharedDeal: fixed }), seed, fixed ? null : seenIds());
@@ -907,69 +962,17 @@ window.FF = window.FF || {};
       var bk = cfg.level + '|' + cfg.pack;
       var newBest = !bestMap[bk] || ms < bestMap[bk];
       if (newBest) { bestMap[bk] = ms; try { store().set(BEST_KEY, bestMap); } catch (e) { /* storage full */ } }
-      setTimeout(function () { winCard(ms, res, newBest); }, animationsOn() ? 900 : 50);
+      var summary = endSummary({
+        cfg: cfg, pack: puzzle.pack, mode: mode, ms: ms, res: res, words: built.words.length, rows: rows,
+        best: newBest ? { isNew: true } : { value: bestMap[bk] }
+      });
+      setTimeout(function () { end(summary); }, animationsOn() ? 900 : 50);
     }
 
-    function winCard(ms, res, newBest) {
+    function end(summary) {
       if (!f.root.isConnected) return;
-      var card = FF.ui.div('cw-win');
-      var box = FF.ui.el('div', { class: 'cw-win__box', role: 'dialog', 'aria-label': t('cwSolved', 'Solved!') });
-      box.appendChild(FF.ui.el('p', { class: 'cw-win__kicker' }, packName(puzzle.pack) + ' · ' + levelName(cfg.level) + (expert ? ' · ' + t('cwExpert', 'Expert') : '')));
-      box.appendChild(FF.ui.el('h2', { class: 'cw-win__title' }, t('cwSolved', 'Solved!')));
-      var st = FF.ui.div('cw-win__stars');
-      for (var i = 0; i < 3; i++) {
-        var s = glyph('star', 'cw-win__star' + (i < res.stars ? ' is-on' : ''));
-        s.style.setProperty('--i', String(i));
-        st.appendChild(s);
-      }
-      box.appendChild(st);
-      var stats = FF.ui.div('cw-win__stats');
-      function stat(label, val) {
-        var d = FF.ui.div('cw-stat');
-        d.appendChild(FF.ui.span('cw-stat__label', label));
-        var v = FF.ui.span('cw-stat__val', '');
-        d.appendChild(v);
-        stats.appendChild(d);
-        return v;
-      }
-      var timeV = stat(t('cwTime', 'Time'), '');
-      countUp(timeV, ms, 900, function (v) { return clock(v); });
-      if (mode !== 'turn') countUp(stat(t('points', 'Points'), ''), res.points, 1100);
-      else countUp(stat(t('cwWords', 'Words'), ''), built.words.length, 600);
-      box.appendChild(stats);
-      if (newBest) box.appendChild(FF.ui.el('p', { class: 'cw-win__best' }, t('cwNewBest', 'New best time!')));
-      if (mode === 'turn') {
-        var ol = FF.ui.el('ol', { class: 'cw-win__ranks' });
-        scorers.slice().sort(function (a, b) { return (api.scoring.get(b.id) || 0) - (api.scoring.get(a.id) || 0); }).forEach(function (e, k) {
-          var li = FF.ui.el('li', { class: k === 0 ? 'is-top' : '' });
-          var ava = FF.ui.span('cw-turn__ava');
-          ava.appendChild(FF.Players.avatarEl(e, ''));
-          li.appendChild(ava);
-          li.appendChild(FF.ui.span('cw-turn__name', e.name || t('playerLabel', 'Player')));
-          li.appendChild(FF.ui.span('cw-turn__pts', FF.util.formatNumber(api.scoring.get(e.id) || 0)));
-          ol.appendChild(li);
-        });
-        box.appendChild(ol);
-      }
-      var actions = FF.ui.div('cw-win__actions');
-      if (!shared) {
-        actions.appendChild(btn('cw-btn cw-btn--ghost', t('cwNextPuzzle', 'Next puzzle'), 'next', function () {
-          api.audio.play('roundStart');
-          play(api, cfg, Math.floor(rand0() * 4294967296), run);
-        }));
-      }
-      var fin = btn('cw-btn cw-btn--go', t('seeResults', 'See results'), 'trophy', function () { api.audio.play('click'); end(); });
-      actions.appendChild(fin);
-      box.appendChild(actions);
-      card.appendChild(box);
-      f.root.appendChild(card);
-      if (animationsOn() && FF.Confetti) FF.Confetti.burst(res.stars === 3 ? 140 : 80);
-      if (FF.Nav && FF.Nav.focus) setTimeout(function () { if (fin.isConnected) FF.Nav.focus(fin); }, 300);
-    }
-
-    function end() {
       var r = api.scoring.results ? api.scoring.results() : null;
-      api.end({ results: (r && r.results) || [], winnerId: r ? r.winnerId : null, quizCorrect: run.solved, quizAnswered: run.solved });
+      api.end({ results: (r && r.results) || [], winnerId: r ? r.winnerId : null, quizCorrect: run.solved, quizAnswered: run.solved, summary: summary });
     }
   }
 
@@ -1001,7 +1004,7 @@ window.FF = window.FF || {};
     start: function (room, pick) { return FF.CrosswordApi.start(room, pick); }
   };
 
-  FF.CrosswordGame = { board: board, frame: frame, keys: keys, chip: chip, glyph: glyph, btn: btn, packName: packName, levelName: levelName, clock: clock, animationsOn: animationsOn };
+  FF.CrosswordGame = { board: board, frame: frame, keys: keys, chip: chip, glyph: glyph, btn: btn, packName: packName, levelName: levelName, clock: clock, animationsOn: animationsOn, endSummary: endSummary, roomEndSummary: roomEndSummary };
 
   FF.registerGame({
     id: 'miniCrossword',
@@ -1016,6 +1019,7 @@ window.FF = window.FF || {};
     modes: ['solo', 'turn', 'everyone'],
     defaultMode: 'solo',
     leaderboard: true,
+    setup: true,
     room: ROOM,
     howToPlay: [
       'Tap a square or a clue to choose a word. Tap the same square again, or the clue bar, to switch between Across and Down.',
@@ -1033,7 +1037,14 @@ window.FF = window.FF || {};
       var ch = api.config.challenge;
       if (ch && ch.opts && ch.opts.puzzle) { play(api, { checking: ch.opts.checking || 'on' }, seed, null, ch.opts.puzzle); return; }
       if (api.config.daily || ch) { play(api, R.STANDARD, seed); return; }
-      setupScreen(api, function (cfg) { play(api, cfg, seed); });
+      FF.GameUI.setupOrReplay(api, {
+        key: SETUP_KEY, sanitize: R.sanitize,
+        show: function (go) { setupScreen(api, go); },
+        play: function (cfg) {
+          if (!isStandard(cfg)) api.config.customRules = true;
+          play(api, cfg, seed);
+        }
+      });
     }
   });
 })();

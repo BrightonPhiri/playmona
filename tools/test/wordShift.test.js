@@ -251,3 +251,57 @@ test('wordShift: phones never write WordShift scores themselves', function () {
   assert(/serverScored/.test(read('js/leaderboards.js')), 'afterGame skips server-scored games');
   assert(/serverScored/.test(read('js/social.js')), 'the daily submit skips server-scored games');
 });
+
+/* ---------- one end screen, one settings screen ---------- */
+
+function loadGame() {
+  const FF = loadFF(['js/core.js', 'js/i18n.js', 'js/wordshift/rules.js']);
+  FF.__defs = [];
+  FF.registerGame = function (def) { FF.__defs.push(def); };
+  require('vm').runInContext(read('js/games/wordShift.js'), FF.__sandbox, { filename: 'wordShift.js' });
+  return FF;
+}
+
+test('wordShift: endSummary carries what the old end screen showed', function () {
+  const FF = loadGame();
+  const G = FF.WordShiftGame;
+  const cfg = { mode: 'classic', level: 'normal', seconds: 60 };
+  const run = (o) => Object.assign({ from: 'cold', to: 'warm', solved: true, moves: 3, shortest: 3, ms: 65000, score: 24, invalid: 0 }, o || {});
+  const one = G.endSummary([run()], cfg);
+  assertEqual([one.kicker, one.headline], ['WordShift · Classic · Normal', 'Shifted!']);
+  assertEqual(one.stats.map((x) => x.label + '=' + x.value), ['Moves=3', 'Shortest=3', 'Time=1:05']);
+  assertEqual(one.note, 'A perfect path: as short as it gets.');
+  assert(!one.rounds, 'a single puzzle has no round list');
+  const gaveUp = G.endSummary([run({ solved: false, moves: 5, invalid: 2, reason: 'quit', score: 0 })], cfg);
+  assertEqual(gaveUp.headline, 'Puzzle over');
+  assertEqual(gaveUp.note, 'That includes 2 refused tries.');
+  const timeUp = G.endSummary([run({ solved: false, reason: 'time' })], cfg);
+  assertEqual(timeUp.headline, 'Time’s up');
+  const longer = G.endSummary([run({ moves: 5 })], cfg);
+  assertEqual(longer.note, '2 more than the shortest path.');
+  const places = Promise.resolve([{ period: 'day', rank: 2 }]);
+  const many = G.endSummary([run(), run({ solved: false, reason: 'moves', moves: 9, score: 0 }), run({ to: 'bear', moves: 4, shortest: 3, score: 20 })], cfg, { places: places });
+  assertEqual(many.headline, '2 of 3 puzzles solved');
+  assertEqual(many.stats.map((x) => x.label + '=' + x.value), ['Solved=2/3', 'Moves=16', 'Shortest=9', 'Time=3:15']);
+  assertEqual(many.rounds.map((r) => r.label + '|' + r.mark + '|' + r.points), ['cold → warm|right|24', 'cold → warm|wrong|0', 'cold → bear|right|20']);
+  assert(many.places === places, 'the places promise goes through untouched');
+});
+
+test('wordShift: roomEndSummary names the winner and each player\'s wins', function () {
+  const FF = loadGame();
+  const nameOf = (uid) => ({ a: 'Amy', b: 'Ben' })[uid];
+  const rows = [{ uid: 'a', place: 1, wins: 2, points: 30 }, { uid: 'b', place: 2, wins: 1, points: 12 }];
+  const s = FF.WordShiftGame.roomEndSummary(rows, { level: 'easy', rounds: 3 }, { uid: 'b', nameOf: nameOf });
+  assertEqual([s.kicker, s.headline], ['WordShift · Race · Easy', 'Amy wins the race!']);
+  assertEqual(s.lines, { a: '2 won', b: '1 won' });
+  assertEqual(FF.WordShiftGame.roomEndSummary(rows, { level: 'easy' }, { uid: 'a', nameOf: nameOf }).headline, 'You win the race!');
+});
+
+test('wordShift: has its own setup and replays the saved one', function () {
+  const FF = loadGame();
+  assertEqual(FF.__defs[0].setup, true);
+  let seen = null;
+  FF.GameUI = Object.assign({}, FF.GameUI || {}, { setupOrReplay: function (a, o) { seen = o; } });
+  FF.__defs[0].start({ config: {}, shell: {} });
+  assertEqual([seen && seen.key, seen && seen.sanitize === FF.WordShiftRules.sanitize], ['wordShift:setup', true]);
+});

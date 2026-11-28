@@ -25,7 +25,6 @@ window.FF = window.FF || {};
   var C = FF.CrosswordCursor;
   var KB_KEY = 'crossword:keyboard';
   var NUDGE_MS = 8000;
-  var AUTO_SCORES_MS = 90000;
   var PENDING_MS = 3000;   // co-op: our own letter wins on screen until the referee has it
 
   function t(key, fallback, vars) { return FF.t ? FF.t(key, fallback, vars) : String(fallback).replace(/\{(\w+)\}/g, function (m, k) { return vars && vars[k] != null ? vars[k] : m; }); }
@@ -44,7 +43,7 @@ window.FF = window.FF || {};
     f.chips.appendChild(infoHolder);
     var strip = FF.ui.el('div', { class: 'cw-turns cw-turns--room', role: 'list' });
 
-    var ended = false, pending = null, nudged = {}, autoScores = null;
+    var ended = false, pending = null, nudged = {};
     var B = null, built = null, drawn = null, unkeys = null;
     var brief = null, waitCard = null, doneCard = null, endShown = false;
     var filled = {};        // 'r,c' -> letter on screen
@@ -72,12 +71,11 @@ window.FF = window.FF || {};
       ended = true;
       clearInterval(ticker);
       if (pending) clearTimeout(pending);
-      if (autoScores) clearTimeout(autoScores);
       if (unkeys) unkeys();
       client.stop();
       if (FF.Race && FF.Race.end) { try { FF.Race.end(); } catch (e) { /* not running */ } }
     }
-    function finish() { if (ended) return; cleanup(); api.end({}); }
+    function finish(summary) { if (ended) return; cleanup(); api.end(summary ? { summary: summary } : {}); }
     function canType() {
       var m = me();
       return !!B && !endShown && client.playing() && !!m && !(m.finishedAt && !coop());
@@ -448,53 +446,15 @@ window.FF = window.FF || {};
       setTimeout(function () { resultCard(v); }, FF.CrosswordGame.animationsOn() ? 900 : 50);
     }
 
+    // The referee's result goes straight to the shared end screen; the ranked rows come from the room.
     function resultCard(v) {
       if (ended || !f.root.isConnected) return;
       var res = v.result;
-      var isCoop = v.settings.play === 'coop';
       var winners = res.winners || [];
+      var isCoop = v.settings.play === 'coop';
       var meWon = winners.indexOf(client.uid) >= 0 && !res.draw;
-      var title;
-      if (isCoop) title = res.solved ? t('cwSolvedTogether', 'Solved together!') : t('cwTimeUp', "Time's up!");
-      else if (res.draw) title = t('cwDraw', "It's a draw!");
-      else if (meWon) title = t('cwYouWin', 'You win!');
-      else title = t('cwWins', '{name} wins!', { name: who(winners[0]).name });
-
-      var card = FF.ui.div('cw-win');
-      var box = FF.ui.el('div', { class: 'cw-win__box', role: 'dialog', 'aria-label': title });
-      box.appendChild(FF.ui.el('p', { class: 'cw-win__kicker' }, (isCoop ? t('cwCoop', 'Co-op') : t('cwRace', 'Race')) + ' · ' + G.levelName(v.settings.level) + (v.settings.checking === 'expert' ? ' · ' + t('cwExpert', 'Expert') : '')));
-      box.appendChild(FF.ui.el('h2', { class: 'cw-win__title' }, title));
-      if (isCoop) {
-        var team = res.rows.reduce(function (n, r) { return n + (r.words || 0); }, 0);
-        box.appendChild(FF.ui.el('p', { class: 'cw-note' }, t('cwTeamWords', '{n} of {total} words solved', { n: team, total: v.total })));
-      }
-      var ol = FF.ui.el('ol', { class: 'cw-win__ranks' });
-      res.rows.forEach(function (r) {
-        var e = who(r.uid);
-        var li = FF.ui.el('li', { class: (r.place === 1 ? 'is-top' : '') + (r.uid === client.uid ? ' is-me' : '') });
-        li.appendChild(FF.ui.span('cw-rank__place', String(r.place)));
-        var ava = FF.ui.span('cw-turn__ava');
-        if (FF.Players && FF.Players.avatarEl) ava.appendChild(FF.Players.avatarEl(e, ''));
-        li.appendChild(ava);
-        var nm = FF.ui.span('cw-turn__name');
-        nm.appendChild(FF.ui.span('', r.uid === client.uid ? t('you', 'You') : e.name));
-        var meta = r.ms != null ? G.clock(r.ms) : t('cwNWords', '{n} words', { n: r.words || 0 });
-        nm.appendChild(FF.ui.span('cw-rank__meta', meta));
-        li.appendChild(nm);
-        li.appendChild(FF.ui.span('cw-turn__pts', FF.util.formatNumber(r.points || 0)));
-        ol.appendChild(li);
-      });
-      box.appendChild(ol);
-      var actions = FF.ui.div('cw-win__actions');
-      var fin = G.btn('cw-btn cw-btn--go', t('srtSeeScores', 'See scores'), 'trophy', function () { api.audio.play('click'); finish(); });
-      actions.appendChild(fin);
-      box.appendChild(actions);
-      card.appendChild(box);
-      f.root.appendChild(card);
       api.audio.play(meWon || (isCoop && res.solved) ? 'winner' : 'roundEnd');
-      if ((meWon || (isCoop && res.solved)) && FF.CrosswordGame.animationsOn() && FF.Confetti) FF.Confetti.burst(120);
-      if (FF.Nav && FF.Nav.focus) setTimeout(function () { if (fin.isConnected) FF.Nav.focus(fin); }, 300);
-      if (!autoScores) autoScores = setTimeout(finish, AUTO_SCORES_MS);
+      finish(G.roomEndSummary(res, v.settings, { uid: client.uid, total: v.total, nameOf: function (uid) { return who(uid).name; } }));
     }
 
     function render() {
