@@ -284,6 +284,13 @@ window.FF = window.FF || {};
     return bits.join(' · ');
   }
 
+  function topicChip(id) {
+    var badge = FF.ui.span('gi-chip');
+    badge.appendChild(FF.Icons.icon(topicIcon(id)));
+    badge.appendChild(FF.ui.span('', topicName(id)));
+    return badge;
+  }
+
   /* What the end screen shows (FF.EndScreen). Pure. totals: { c, a, topics: { id: { c, a } } };
      stats[id] = { right, played, best, fastest (ms) }; missed: the pictures to learn. */
   function endSummary(cfg, totals, scorers, stats, missed) {
@@ -302,30 +309,15 @@ window.FF = window.FF || {};
       s.panel = {
         title: byTopic && learn ? t('giPanelBoth', 'By topic and pictures to learn') : byTopic ? t('giByTopic', 'By topic') : t('giToLearn', 'Pictures to learn'),
         draw: function (body) {
-          if (byTopic) {
-            var listBox = FF.ui.div('qm-bytopic');
-            ids.sort(function (a, b) { return totals.topics[b].a - totals.topics[a].a; }).forEach(function (id) {
-              var x = totals.topics[id];
-              var row = FF.ui.div('qm-bytopic__row');
-              var badge = FF.ui.span('gi-chip');
-              badge.appendChild(FF.Icons.icon(topicIcon(id)));
-              badge.appendChild(FF.ui.span('', topicName(id)));
-              row.appendChild(badge);
-              var m = FF.GameUI.meter(x.a ? x.c / x.a : 0);
-              m.classList.add('qm-bytopic__meter');
-              m.setAttribute('aria-label', topicName(id));
-              row.appendChild(m);
-              row.appendChild(FF.ui.span('qm-bytopic__n', x.c + '/' + x.a));
-              listBox.appendChild(row);
-            });
-            body.appendChild(listBox);
-          }
+          if (byTopic) FF.GameUI.breakdownRows(body, totals.topics, topicChip, topicName);
           if (learn) {
             if (byTopic) body.appendChild(FF.ui.el('h3', { class: 'end-panel__h' }, t('giToLearn', 'Pictures to learn')));
             var list = FF.ui.el('ul', { class: 'end-learn end-learn--photos' });
             missed.slice(0, 12).forEach(function (item) {
               var li = FF.ui.el('li', {});
-              li.appendChild(FF.ui.el('img', { src: photoSrc(item), alt: '', decoding: 'async' }));
+              var thumb = FF.ui.span('end-learn__thumb');
+              thumb.appendChild(photoImg(photoSrc(item), 'end-learn__img', thumb));
+              li.appendChild(thumb);
               li.appendChild(FF.ui.span('', String(item.name).replace(/­/g, '')));
               list.appendChild(li);
             });
@@ -855,12 +847,7 @@ window.FF = window.FF || {};
       if (offSettle) offSettle();
       api.shell.hideTimer();
       if (race) { race.end(); end(); return; }
-      var quiz = {};
-      scorers.forEach(function (e) {
-        var st = stats[e.id];
-        var rc = (api.scoring.record && api.scoring.record(e.id)) || {};
-        quiz[e.id] = { right: st.c, played: st.a, best: rc.bestStreak, fastest: st.fastest == null ? null : st.fastest * 1000 };
-      });
+      var quiz = FF.GameUI.quizStats(api, scorers, stats);
       end(endSummary(cfg, totals, scorers, quiz, missed));
     }
 

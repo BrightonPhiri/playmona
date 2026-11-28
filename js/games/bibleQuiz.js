@@ -261,21 +261,7 @@ window.FF = window.FF || {};
       s.panel = {
         title: byTopic && met ? t('bqPanelBoth', 'By topic and verses') : byTopic ? t('qmByTopic', 'By topic') : t('bqVersesMet', 'Verses from this game'),
         draw: function (body) {
-          if (byTopic) {
-            var listBox = FF.ui.div('qm-bytopic');
-            ids.sort(function (a, b) { return totals.topics[b].a - totals.topics[a].a; }).forEach(function (id) {
-              var x = totals.topics[id];
-              var row = FF.ui.div('qm-bytopic__row');
-              row.appendChild(topicBadge(id));
-              var m = FF.GameUI.meter(x.a ? x.c / x.a : 0);
-              m.classList.add('qm-bytopic__meter');
-              m.setAttribute('aria-label', topicName(id));
-              row.appendChild(m);
-              row.appendChild(FF.ui.span('qm-bytopic__n', x.c + '/' + x.a));
-              listBox.appendChild(row);
-            });
-            body.appendChild(listBox);
-          }
+          if (byTopic) FF.GameUI.breakdownRows(body, totals.topics, topicBadge, topicName);
           if (met) {
             if (byTopic) body.appendChild(FF.ui.el('h3', { class: 'end-panel__h' }, t('bqVersesMet', 'Verses from this game')));
             var vbox = FF.ui.div('bq-verses');
@@ -365,6 +351,7 @@ window.FF = window.FF || {};
     var root = api.shell.root;
     api.shell.hideTimer();
     FF.ui.clear(root);
+    if (FF.GameLength && FF.GameLength.pause) FF.GameLength.pause();
     var items = data().items;
     var saved = store().get(SETUP_KEY, null);
     var gs = sanitizeSetup(saved || STANDARD);
@@ -459,6 +446,7 @@ window.FF = window.FF || {};
       if (pool(items, cfg).length < MIN_POOL) return;
       api.audio.play('roundStart');
       try { store().set(SETUP_KEY, cfg); } catch (e) { /* storage full */ }
+      if (FF.GameLength && FF.GameLength.resume) FF.GameLength.resume();
       onGo(cfg);
     }, { icon: 'play' });
     actions.appendChild(startBtn);
@@ -854,12 +842,7 @@ window.FF = window.FF || {};
       if (offSettle) offSettle();
       api.shell.hideTimer();
       if (race) { race.end(); end(); return; }
-      var quiz = {};
-      scorers.forEach(function (e) {
-        var s = stats[e.id];
-        var rec = (api.scoring.record && api.scoring.record(e.id)) || {};
-        quiz[e.id] = { right: s.c, played: s.a, best: rec.bestStreak, fastest: s.fastest == null ? null : s.fastest * 1000 };
-      });
+      var quiz = FF.GameUI.quizStats(api, scorers, stats);
       end(endSummary(cfg, totals, scorers, quiz, verses));
     }
 

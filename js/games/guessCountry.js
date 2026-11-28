@@ -298,21 +298,7 @@ window.FF = window.FF || {};
       s.panel = {
         title: byRegion && learn ? t('gcPanelBoth', 'By region and flags to learn') : byRegion ? t('gcByRegion', 'By region') : t('gcToLearn', 'Flags to learn'),
         draw: function (body) {
-          if (byRegion) {
-            var listBox = FF.ui.div('qm-bytopic');
-            ids.sort(function (a, b) { return totals.regions[b].a - totals.regions[a].a; }).forEach(function (id) {
-              var x = totals.regions[id];
-              var row = FF.ui.div('qm-bytopic__row');
-              row.appendChild(regionBadge(id));
-              var m = FF.GameUI.meter(x.a ? x.c / x.a : 0);
-              m.classList.add('qm-bytopic__meter');
-              m.setAttribute('aria-label', regionName(id));
-              row.appendChild(m);
-              row.appendChild(FF.ui.span('qm-bytopic__n', x.c + '/' + x.a));
-              listBox.appendChild(row);
-            });
-            body.appendChild(listBox);
-          }
+          if (byRegion) FF.GameUI.breakdownRows(body, totals.regions, regionBadge, regionName);
           if (learn) {
             if (byRegion) body.appendChild(FF.ui.el('h3', { class: 'end-panel__h' }, t('gcToLearn', 'Flags to learn')));
             var list = FF.ui.el('ul', { class: 'end-learn' });
@@ -847,12 +833,7 @@ window.FF = window.FF || {};
       if (offSettle) offSettle();
       api.shell.hideTimer();
       if (race) { race.end(); end(); return; }
-      var quiz = {};
-      scorers.forEach(function (e) {
-        var st = stats[e.id];
-        var rec = (api.scoring.record && api.scoring.record(e.id)) || {};
-        quiz[e.id] = { right: st.c, played: st.a, best: rec.bestStreak, fastest: st.fastest == null ? null : st.fastest * 1000 };
-      });
+      var quiz = FF.GameUI.quizStats(api, scorers, stats);
       end(endSummary(cfg, totals, scorers, quiz, missed));
     }
 

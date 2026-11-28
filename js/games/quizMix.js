@@ -369,19 +369,7 @@ window.FF = window.FF || {};
       s.panel = {
         title: t('qmByTopic', 'By topic'),
         draw: function (body) {
-          var list = FF.ui.div('qm-bytopic');
-          ids.sort(function (a, b) { return totals.topics[b].a - totals.topics[a].a; }).forEach(function (id) {
-            var x = totals.topics[id];
-            var row = FF.ui.div('qm-bytopic__row');
-            row.appendChild(topicBadge(id));
-            var m = FF.GameUI.meter(x.a ? x.c / x.a : 0);
-            m.classList.add('qm-bytopic__meter');
-            m.setAttribute('aria-label', topicName(id));
-            row.appendChild(m);
-            row.appendChild(FF.ui.span('qm-bytopic__n', x.c + '/' + x.a));
-            list.appendChild(row);
-          });
-          body.appendChild(list);
+          FF.GameUI.breakdownRows(body, totals.topics, topicBadge, topicName);
         }
       };
     }
@@ -627,12 +615,8 @@ window.FF = window.FF || {};
       if (offSettle) offSettle();
       if (race) { race.end(); return end(); }
       api.shell.hideTimer();
-      var quiz = {};
-      scorers.forEach(function (e) {
-        var s = stats[e.id];
-        var rec = api.scoring.record(e.id) || {};
-        quiz[e.id] = { right: s.c, played: s.a, best: rec.bestStreak, fastest: s.fastest == null ? null : s.fastest * 1000, topics: s.topics };
-      });
+      var quiz = FF.GameUI.quizStats(api, scorers, stats);
+      scorers.forEach(function (e) { quiz[e.id].topics = stats[e.id].topics; });
       end(endSummary(totals, scorers, quiz));
     }
 

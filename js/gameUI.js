@@ -268,6 +268,36 @@ window.FF = window.FF || {};
       return { lines: lines };
     },
 
+    /* A quiz game's per-player counts (c right, a played, fastest in seconds) in the shape quizPlayerParts reads,
+       with each player's best streak from the scoring record. Fastest becomes ms. */
+    quizStats: function (api, scorers, stats) {
+      var out = {};
+      scorers.forEach(function (e) {
+        var st = stats[e.id];
+        var rec = (api.scoring.record && api.scoring.record(e.id)) || {};
+        out[e.id] = { right: st.c, played: st.a, best: rec.bestStreak, fastest: st.fastest == null ? null : st.fastest * 1000 };
+      });
+      return out;
+    },
+
+    /* "By topic" rows for an end screen panel: one per category, busiest first, each a badge (badge(id)),
+       a meter labelled name(id) and "right/played". byId[id] = { c, a }. */
+    breakdownRows: function (body, byId, badge, name) {
+      var list = FF.ui.div('qm-bytopic');
+      Object.keys(byId).sort(function (a, b) { return byId[b].a - byId[a].a; }).forEach(function (id) {
+        var x = byId[id];
+        var row = FF.ui.div('qm-bytopic__row');
+        row.appendChild(badge(id));
+        var m = FF.GameUI.meter(x.a ? x.c / x.a : 0);
+        m.classList.add('qm-bytopic__meter');
+        m.setAttribute('aria-label', name(id));
+        row.appendChild(m);
+        row.appendChild(FF.ui.span('qm-bytopic__n', x.c + '/' + x.a));
+        list.appendChild(row);
+      });
+      body.appendChild(list);
+    },
+
     action: function (label, onClick, opts) {
       opts = opts || {};
       return FF.UI.button(label, {

@@ -58,3 +58,26 @@ test('gameUI: quizPlayerParts gives one player stat tiles and several players a 
   assertEqual(two.lines, { a: '5/5 right · best streak 3 · fastest 1.9s', b: '2/5 right' });
   assertEqual(two.stats, undefined);
 });
+
+test('gameUI: breakdownRows draws one row per category, busiest first, with a badge, a meter and the count', function () {
+  const FF = boot();
+  const body = FF.ui.div('');
+  const byId = { jobs: { c: 1, a: 2 }, food: { c: 4, a: 5 } };
+  FF.GameUI.breakdownRows(body, byId, function (id) { const b = FF.ui.span('badge'); b.textContent = id; return b; }, function (id) { return id.toUpperCase(); });
+  const rows = body.children[0].children;
+  assertEqual(rows.length, 2);
+  assertEqual(rows.map(function (r) { return r.children[0].textContent; }), ['food', 'jobs'], 'most played first');
+  assertEqual(rows.map(function (r) { const n = r.children[2]; return n.textContent || (n.children[0] && n.children[0].textContent); }), ['4/5', '1/2']);
+  assertEqual(rows[0].children[1].getAttribute('aria-label'), 'FOOD');
+  assertEqual(rows[0].children[1].getAttribute('aria-valuenow'), '80');
+  assertEqual(Object.keys(byId), ['jobs', 'food'], 'the caller\'s totals are not reordered');
+});
+
+test('gameUI: quizStats turns a game\'s per-player counts into the shape the end screen helpers read', function () {
+  const FF = boot();
+  const api = { scoring: { record: function (id) { return id === 'a' ? { bestStreak: 3 } : null; } } };
+  const out = FF.GameUI.quizStats(api, [{ id: 'a' }, { id: 'b' }], { a: { c: 5, a: 5, fastest: 1.9 }, b: { c: 2, a: 5, fastest: null } });
+  assertEqual(out.a, { right: 5, played: 5, best: 3, fastest: 1900 });
+  assertEqual(out.b, { right: 2, played: 5, best: undefined, fastest: null });
+  assertEqual(FF.GameUI.quizStats({ scoring: {} }, [{ id: 'a' }], { a: { c: 0, a: 0, fastest: null } }).a.best, undefined, 'a game with no record still works');
+});
