@@ -421,8 +421,6 @@ window.FF = window.FF || {};
       }
     }) : null;
     var offSettle = race ? race.onSettle(function (payload) {
-      totals.a++;
-      if (payload.winnerId) totals.c++;
       race.showResult(payload, {
         answerText: current ? current.options[current.answer] : null,
         isLast: race.isLastRound(round, rounds),
@@ -560,6 +558,7 @@ window.FF = window.FF || {};
         var correct = idx === q.answer;
         if (race) {
           // The race decides the round; a wrong answer only locks this device out.
+          tally(entity.id, q, correct, idx < 0 ? null : secs);   // this phone's own answers feed its end screen
           race.submit(idx, correct, Date.now() - started);
           return;
         }
@@ -613,7 +612,7 @@ window.FF = window.FF || {};
 
     function finish() {
       if (offSettle) offSettle();
-      if (race) { race.end(); return end(); }
+      if (race) race.end();   // the room ranks the rows; the summary below is this phone's own game
       api.shell.hideTimer();
       var quiz = FF.GameUI.quizStats(api, scorers, stats);
       scorers.forEach(function (e) { quiz[e.id].topics = stats[e.id].topics; });

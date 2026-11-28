@@ -158,3 +158,39 @@ test('the three race games are offered in online rooms', function () {
     assert(list.indexOf("'" + id + "'") !== -1, id + ' is online');
   });
 });
+
+/* ---------- a room ends on this phone's own tiles ---------- */
+
+function findAll(node, cls, out) {
+  out = out || [];
+  if (node && String(node.className || '').split(/\s+/).indexOf(cls) !== -1) out.push(node);
+  ((node && node.children) || []).forEach(function (c) { findAll(c, cls, out); });
+  return out;
+}
+
+['bibleQuiz', 'guessCountry', 'guessIt'].forEach(function (gameId) {
+  test(gameId + ': the online end carries this phone\'s own answers, not the room\'s rounds', async function () {
+    const d = device(gameId, 'u1', 'room42');
+    d.start();
+    const cls = d.log.opts.optionSelector.replace('.', '');
+    let answered = 0, right = 0;
+    for (let i = 0; i < 40 && !d.ended(); i++) {
+      await Promise.resolve();
+      await Promise.resolve();
+      const opts = findAll(d.api.shell.root, cls);
+      // Only the first two rounds are answered; the others pass with no answer from this phone.
+      if (i < 2 && opts.length) {
+        opts[0].dispatch('click');
+        answered++;
+        if (d.log.submitted[d.log.submitted.length - 1].correct) right++;
+      }
+      d.settleRound();
+    }
+    const end = d.ended();
+    assert(end && end.summary, 'the end carries a summary');
+    assertEqual(end.quizAnswered, answered, 'only the answers this phone gave count');
+    assertEqual(end.quizCorrect, right);
+    assertEqual(end.summary.headline.indexOf(right + ' of ' + answered) === 0, true, end.summary.headline);
+    assert(!end.summary.places, 'the room ranks the rows');
+  });
+});

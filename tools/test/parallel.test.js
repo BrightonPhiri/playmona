@@ -250,7 +250,7 @@ function roomApi(FF) {
       hideTimer: function () { clearTimeout(timer); }
     },
     audio: { play: function () {} },
-    end: function () { FF.ended++; }
+    end: function (r) { FF.ended++; FF.endPayload = r; }
   };
 }
 
@@ -281,7 +281,8 @@ test('parallel: a two-round room game banks every score, even when a phone runs 
         };
       },
       describe: function () { return { kind: 'card', text: 'Same board for everyone' }; },
-      detail: function (a) { return a.moves + ' moves'; }
+      detail: function (a) { return a.moves + ' moves'; },
+      summary: function () { return { headline: finishes ? 'Ana’s own game' : 'Ben’s own game' }; }
     };
   }
   A.Parallel.run(roomApi(A), game(true, 0));
@@ -298,13 +299,14 @@ test('parallel: a two-round room game banks every score, even when a phone runs 
     A.nexts[n]();
     B.nexts[n]();
   }
-  // After round 2 comes the podium; its button ends the game.
-  assert(await until(function () { return A.nexts.length === 3 && B.nexts.length === 3; }, 2000), 'both reach the podium');
+  // After round 2 the shared end screen takes over at once, carrying this phone's own summary.
+  assert(await until(function () { return A.ended === 1 && B.ended === 1; }, 2000), 'both phones go straight to the end screen');
+  assertEqual(A.nexts.length, 2, 'no podium step of its own');
   assertEqual(A.Race.scores()[A.Room.current().uid], 21);
   assertEqual(B.Race.scores()[B.Room.current().uid], 6);
   assertEqual(B.Race.running(), false, 'the race is over');
-  A.nexts[2]();
-  assertEqual(A.ended, 1, 'the shared results screen takes over');
+  assertEqual([A.endPayload.summary.headline, B.endPayload.summary.headline], ['Ana’s own game', 'Ben’s own game']);
+  assert(!A.endPayload.results && !A.endPayload.summary.places, 'the room ranks the rows, never the game');
   A.Room.leave();
   B.Room.leave();
 });

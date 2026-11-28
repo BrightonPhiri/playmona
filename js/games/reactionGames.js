@@ -506,46 +506,43 @@ window.FF = window.FF || {};
     return card;
   }
 
-  // entries: [{ id, name, avatar, photo, color, me, points, times }]
-  function finalScreen(api, entries, opts, onDone) {
-    var root = api.shell.root;
-    api.ui.clear(root);
-    var wrap = api.ui.div('qt-screen qt-screen--final');
+  /* What the end screen shows (FF.EndScreen). Pure. entries: [{ id, name, points, times }], times in ms with null
+     for a round with no time. One player gets stat tiles and a line per round; a table gets a line each. */
+  function endSummary(entries) {
     var order = entries.slice().sort(function (a, b) { return b.points - a.points; });
-    if (order.length > 1) {
-      var top = order[0];
-      wrap.appendChild(api.ui.el('h2', { class: 'qt-title' }, top.me ? t('qtChampionYou', 'You are the champion!') : t('qtChampion', '{name} wins!', { name: top.name })));
-      var podium = api.ui.div('qt-podium');
-      [order[1], order[0], order[2]].forEach(function (p, i) {
-        if (!p) return;
-        var place = [2, 1, 3][i];
-        var step = api.ui.div('qt-step qt-step--' + place);
-        step.appendChild(FF.Players.avatarEl(p, 'qt-step__ava'));
-        step.appendChild(api.ui.span('qt-step__name', p.me ? t('you', 'You') : p.name));
-        var block = api.ui.div('qt-step__block');
-        block.appendChild(api.ui.el('b', null, String(place)));
-        block.appendChild(api.ui.span('', FF.util.formatNumber(p.points)));
-        step.appendChild(block);
-        podium.appendChild(step);
-      });
-      wrap.appendChild(podium);
-      setTimeout(function () {
-        if (!wrap.isConnected) return;
-        api.audio.play('winner');
-        if (!reduceMotion() && FF.Confetti) FF.Confetti.rain(140);
-      }, 900);
-    } else {
-      var st = QT.stats(order[0] ? order[0].times : []);
-      wrap.appendChild(api.ui.el('p', { class: 'qt-lead' }, t('qtYourReflexes', 'Your reflexes')));
-      wrap.appendChild(api.ui.el('h2', { class: 'qt-title' }, st.best != null ? tierName(QT.tier(st.best)) : t('qtTryAgain', 'Try again')));
+    if (order.length === 1) {
+      var p = order[0];
+      var st = QT.stats(p.times);
+      return {
+        kicker: t('qtYourReflexes', 'Your reflexes'),
+        headline: st.best != null ? tierName(QT.tier(st.best)) : t('qtTryAgain', 'Try again'),
+        stats: [
+          { icon: 'timer', label: t('best', 'Best'), value: msText(st.best) },
+          { icon: 'target', label: t('average', 'Average'), value: msText(st.avg) },
+          { icon: 'hand-tap', label: t('qtStatTaps', 'Taps'), value: st.valid + '/' + p.times.length }
+        ],
+        rounds: p.times.map(function (ms, i) {
+          return {
+            label: t('roundN', 'Round {n}', { n: i + 1 }),
+            note: ms == null ? t('qtNoTime', 'No time') : msText(ms) + ' · ' + tierName(QT.tier(ms)),
+            mark: ms == null ? 'wrong' : 'right'
+          };
+        })
+      };
     }
-    var cards = api.ui.div('qt-cards');
-    order.forEach(function (p) { cards.appendChild(playerCard(api, p, opts.points)); });
-    wrap.appendChild(cards);
-    var next = FF.Advance.button(t('seeResults', 'See results'), onDone, { class: 'btn-lg', ms: opts.racing ? 8000 : 0 });
-    wrap.appendChild(next);
-    root.appendChild(wrap);
+    var fastest = null, lines = {};
+    order.forEach(function (e) {
+      var st = QT.stats(e.times);
+      if (st.best != null && (fastest == null || st.best < fastest)) fastest = st.best;
+      lines[e.id] = st.valid ? t('qtBestAvg', 'best {b} · average {a}', { b: msText(st.best), a: msText(st.avg) }) : t('qtNoTaps', 'no valid taps');
+    });
+    return {
+      headline: order.length ? t('qtChampion', '{name} wins!', { name: order[0].name }) : t('qtTryAgain', 'Try again'),
+      stats: [{ icon: 'timer', label: t('qtStatFastest', 'Fastest'), value: msText(fastest) }],
+      lines: lines
+    };
   }
+  FF.QuickTap.endSummary = endSummary;
 
   /* ---------- Quick Tap: offline (solo, pass and play) ---------- */
   function startQuickTap(api) {
@@ -613,17 +610,16 @@ window.FF = window.FF || {};
     }
 
     function finish() {
-      finalScreen(api, summary, { points: many, racing: false }, function () {
-        var results = summary.slice().sort(function (a, b) { return b.points - a.points; });
-        var fastest = null;
-        results.forEach(function (r) { if (r.fastest != null && (fastest == null || r.fastest < fastest)) fastest = r.fastest; });
-        api.end({
-          results: results.map(function (r) {
-            return { id: r.id, name: r.name, avatar: r.avatar, color: r.color, points: r.points, correct: r.correct, bestStreak: 0, fastest: r.fastest };
-          }),
-          winnerId: results[0] ? results[0].id : null,
-          fastest: fastest
-        });
+      var results = summary.slice().sort(function (a, b) { return b.points - a.points; });
+      var fastest = null;
+      results.forEach(function (r) { if (r.fastest != null && (fastest == null || r.fastest < fastest)) fastest = r.fastest; });
+      api.end({
+        results: results.map(function (r) {
+          return { id: r.id, name: r.name, avatar: r.avatar, color: r.color, points: r.points, correct: r.correct, bestStreak: 0, fastest: r.fastest };
+        }),
+        winnerId: results[0] ? results[0].id : null,
+        fastest: fastest,
+        summary: endSummary(summary)
       });
     }
 
@@ -794,15 +790,15 @@ window.FF = window.FF || {};
       FF.Race.syncScoring();
       if (offSettle) { offSettle(); offSettle = null; }
       FF.Race.end();
-      finalScreen(api, entries, { points: true, racing: true }, function () {
-        var res = api.scoring.results();
-        var fastest = null;
-        entries.forEach(function (e) {
-          var st = QT.stats(e.times);
-          if (st.best != null && (fastest == null || st.best < fastest)) fastest = st.best;
-        });
-        api.end({ results: res.results, winnerId: res.winnerId, fastest: fastest == null ? null : fastest / 1000 });
+      var res = api.scoring.results();
+      var fastest = null;
+      entries.forEach(function (e) {
+        var st = QT.stats(e.times);
+        if (st.best != null && (fastest == null || st.best < fastest)) fastest = st.best;
       });
+      // The room ranks the rows and points; the summary is this phone's own rounds.
+      var mine = entries.filter(function (e) { return e.me; })[0];
+      api.end({ results: res.results, winnerId: res.winnerId, fastest: fastest == null ? null : fastest / 1000, summary: mine ? endSummary([mine]) : undefined });
     }
 
     round();

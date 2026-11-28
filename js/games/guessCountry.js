@@ -635,8 +635,6 @@ window.FF = window.FF || {};
     var offSettle = race ? race.onSettle(function (payload) {
       api.shell.hideTimer();
       api.shell.setOnTick(null);
-      totals.a++;
-      if (payload && payload.winnerId) totals.c++;
       race.showResult(payload, {
         answerText: current ? current.name : null,
         isLast: race.isLastRound(round, rounds),
@@ -771,6 +769,7 @@ window.FF = window.FF || {};
 
         if (race) {
           btns.forEach(function (b, i) { b.disabled = true; if (i === idx) FF.GameUI.markOption(b, 'picked'); });
+          tally(entity.id, q, correct, timeout ? null : secs);   // this phone's own answers feed its end screen
           race.submit(idx, correct, ms, { value: correct ? roomPoints(FF.Race.msSinceOpen ? FF.Race.msSinceOpen() : ms, config.difficulty) : 0 });
           after.appendChild(FF.GameUI.feedback('info', t('bqLockedIn', 'Answer locked in. Waiting for everyone…')));
           return;
@@ -832,7 +831,7 @@ window.FF = window.FF || {};
     function finish() {
       if (offSettle) offSettle();
       api.shell.hideTimer();
-      if (race) { race.end(); end(); return; }
+      if (race) race.end();   // the room ranks the rows; the summary below is this phone's own game
       var quiz = FF.GameUI.quizStats(api, scorers, stats);
       end(endSummary(cfg, totals, scorers, quiz, missed));
     }
