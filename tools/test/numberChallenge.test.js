@@ -648,3 +648,58 @@ test('numberChallenge cover: processed and in the asset manifest', function () {
   assert(fs.existsSync(path.join(ROOT, 'assets/images/covers/numberChallenge.webp')), 'cover file');
   assert(/"numberChallenge"/.test(fs.readFileSync(path.join(ROOT, 'js/data/assetManifest.js'), 'utf8')), 'has a cover');
 });
+
+/* ---------- the shared end screen ---------- */
+
+const END = GAME.concat(['js/i18n.js', 'js/icons.js', 'js/ui-kit.js', 'js/gameUI.js']);
+
+test('numberChallenge: endSummary carries what the old results screen showed', () => {
+  const FF = loadFF(END);
+  const G = FF.NumberChallengeGame;
+  const R = FF.NumberChallengeRules;
+  const solo = [{ id: 'me', name: 'Ben' }];
+  const cfg = R.sanitize({ mode: 'quick', level: 'normal' });
+  const sum = R.question('normal', 1, R.rng('end'));
+  const check = [{ item: sum, who: solo[0] }];
+  const s = G.endSummary(cfg, { right: 7, played: 10 }, solo, { me: { right: 7, played: 10, best: 4, fastest: 2300 } }, check);
+  assertEqual(s.headline, '7 of 10 right');
+  assertEqual(s.note, G.summary(cfg));
+  assertEqual(s.ring, { value: 0.7, label: 'Right' });
+  assertEqual(s.stats.map((x) => x.label + '=' + x.value), ['Best streak=4', 'Fastest=2.3 s']);
+  assert(s.stats.length <= 3, 'a ring leaves room for three stats');
+  assertEqual([s.panel.title, typeof s.panel.draw], ['Sums to check', 'function']);
+  assert(!s.lines, 'one player has no per-player lines');
+  assertEqual(G.endSummary(R.sanitize({ mode: 'target' }), { right: 2, played: 5 }, solo, { me: { right: 2, played: 5, best: 0 } }, []).headline, '2 of 5 targets hit');
+  const none = G.endSummary(cfg, { right: 0, played: 0 }, solo, { me: { right: 0, played: 0, best: 0 } }, []);
+  assertEqual(none.ring.value, 0);
+  assert(!none.panel && !none.stats, 'nothing wrong and nothing fast: nothing to add');
+  const two = G.endSummary(cfg, { right: 7, played: 10 }, [{ id: 'a', name: 'Amy' }, { id: 'b', name: 'Ben' }],
+    { a: { right: 5, played: 5, best: 3 }, b: { right: 2, played: 5, best: 1 } }, []);
+  assertEqual(two.lines.a, '5/5 right · best streak 3');
+  assertEqual(two.lines.b, '2/5 right');
+});
+
+test('numberChallenge: roomEndSummary names the winner and gives each phone a line', () => {
+  const FF = loadFF(END);
+  const G = FF.NumberChallengeGame;
+  const rows = [{ uid: 'a', name: 'Amy', place: 1, right: 8, best: 5 }, { uid: 'b', name: 'Ben', place: 2, right: 3, best: 1 }];
+  const quick = G.roomEndSummary({ mode: 'quick' }, 10, rows, 'b');
+  assertEqual(quick.headline, 'Amy wins the number race!');
+  assertEqual(quick.lines, { a: '8/10 right · best streak 5', b: '3/10 right' });
+  assertEqual(G.roomEndSummary({ mode: 'quick' }, 10, rows, 'a').headline, 'You win the number race!');
+  assertEqual(G.roomEndSummary({ mode: 'sprint' }, 0, rows, 'b').lines.a, '8 right · best streak 5');
+  assertEqual(G.roomEndSummary({ mode: 'quick' }, 10, [], 'a').headline, 'Game over');
+  const tie = G.roomEndSummary({ mode: 'quick' }, 10, [{ uid: 'a', name: 'Amy', place: 1, right: 4 }, { uid: 'b', name: 'Ben', place: 1, right: 4 }], 'b');
+  assertEqual(tie.headline, 'Amy wins the number race!', 'a tie names the first row, as before');
+  assert(!tie.rows && !tie.places, 'the room snapshot ranks the rows, never the summary');
+});
+
+test('numberChallenge: replay plays the saved setup', () => {
+  const FF = loadFF(END);
+  const def = FF.Games.get('numberChallenge');
+  assertEqual(def.setup, true);
+  let seen = null;
+  FF.GameUI = Object.assign({}, FF.GameUI || {}, { setupOrReplay: function (a, o) { seen = o; } });
+  def.start({ config: { replay: true, scorers: [{ id: 'p1', name: 'Ann' }] }, shell: {}, def: { id: 'numberChallenge' } });
+  assertEqual([seen && seen.key, seen && seen.sanitize === FF.NumberChallengeRules.sanitize], ['numberChallenge:setup:v1', true]);
+});

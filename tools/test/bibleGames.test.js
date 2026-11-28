@@ -355,3 +355,94 @@ test('books: a daily run answers a round and moves on to the next', function () 
   nextButton(d.root).dispatch('click');
   assert(all(d.root, function (c) { return cls(c, 'bq-verse'); }).length === 0, 'a fresh round');
 });
+
+/* ---------------- the shared end screen ---------------- */
+
+const SOLO = [{ id: 'me', name: 'Ben' }];
+const TWO = [{ id: 'a', name: 'Amy' }, { id: 'b', name: 'Ben' }];
+const STATS_SOLO = { me: { right: 7, played: 10, best: 4, fastest: null } };
+const STATS_TWO = { a: { right: 5, played: 5, best: 3, fastest: null }, b: { right: 2, played: 5, best: 1, fastest: null } };
+
+test('who am I: endSummary carries what the old results screen showed', function () {
+  const met = [{ name: 'Moses', right: true, clue: 2 }, { name: 'Ruth', right: false, clue: 4 }];
+  const s = G.who.endSummary({ c: 7, a: 10 }, SOLO, STATS_SOLO, met);
+  assertEqual(s.headline, '7 of 10 right');
+  assertEqual(s.kicker, 'Who Am I? recap');
+  assertEqual(s.ring, { value: 0.7, label: 'Right' });
+  assertEqual(s.stats.map(function (x) { return x.label + '=' + x.value; }), ['Best streak=4']);
+  assert(s.stats.length <= 3, 'a ring leaves room for three stats');
+  assertEqual([s.panel.title, typeof s.panel.draw], ['People you met', 'function']);
+  assert(!s.lines, 'one player has no per-player lines');
+  const two = G.who.endSummary({ c: 7, a: 10 }, TWO, STATS_TWO, []);
+  assertEqual(two.lines.a, '5/5 right · best streak 3');
+  assertEqual(two.lines.b, '2/5 right');
+  assert(!two.panel, 'nobody met, no panel');
+});
+
+test('who am I: replay plays the saved setup', function () {
+  const F = load();
+  const def = F.__defs.bibleWhoAmI;
+  assertEqual(def.setup, true);
+  const c = F.BibleGames.who.setup({ level: 'scholar', length: 'long', clock: 600 });
+  assertEqual([c.level, c.length, c.clock, c.timer], ['scholar', 'long', 600, 20]);
+  assertEqual(F.BibleGames.who.setup({ length: 'nope', clock: -4 }).length, 'normal');
+  assert(F.BibleGames.who.isStandard(F.BibleGames.who.setup({ length: 'long', clock: 300 })), 'the length never makes a run unranked');
+  let seen = null;
+  F.GameUI = Object.assign({}, F.GameUI || {}, { setupOrReplay: function (a, o) { seen = o; } });
+  def.start({ config: { replay: true }, shell: {}, def: { id: 'bibleWhoAmI' } });
+  assertEqual([seen && seen.key, seen && seen.sanitize === F.BibleGames.who.setup], ['bibleWhoAmI:setup', true]);
+});
+
+test('verse rush: endSummary carries what the old results screen showed', function () {
+  const learnt = [{ ref: 'John 3:16', text: 'For God so loved the world' }];
+  const s = G.verse.endSummary({ c: 3, a: 6 }, SOLO, { me: { right: 3, played: 6, best: 1, fastest: null } }, learnt);
+  assertEqual(s.headline, '3 of 6 right');
+  assertEqual(s.kicker, 'Verse Rush recap');
+  assertEqual(s.ring, { value: 0.5, label: 'Right' });
+  assert(!s.stats, 'a streak of 1 is not worth a tile');
+  assertEqual([s.panel.title, typeof s.panel.draw], ['Verses from this game', 'function']);
+  const two = G.verse.endSummary({ c: 7, a: 10 }, TWO, STATS_TWO, []);
+  assertEqual(two.lines.a, '5/5 right · best streak 3');
+  assert(!two.panel, 'no verses, no panel');
+});
+
+test('verse rush: replay plays the saved setup, with the length and time in it', function () {
+  const F = load();
+  const def = F.__defs.bibleVerseRush;
+  assertEqual(def.setup, true);
+  const c = F.BibleGames.verse.setup({ level: 'kids', timer: 0, length: 'long', clock: 300 });
+  assertEqual([c.level, c.timer, c.length, c.clock], ['kids', 0, 'long', 300]);
+  assertEqual(F.BibleGames.verse.setup({ timer: 'x' }).timer, 20);
+  assertEqual(F.BibleGames.verse.isStandard({ timer: 0 }), false, 'a different time is not the standard');
+  assert(F.BibleGames.verse.isStandard(F.BibleGames.verse.setup({ length: 'long' })), 'the length never makes a run unranked');
+  let seen = null;
+  F.GameUI = Object.assign({}, F.GameUI || {}, { setupOrReplay: function (a, o) { seen = o; } });
+  def.start({ config: { replay: true }, shell: {}, def: { id: 'bibleVerseRush' } });
+  assertEqual([seen && seen.key, seen && seen.sanitize === F.BibleGames.verse.setup], ['bibleVerseRush:setup', true]);
+});
+
+test('books: endSummary carries what the old results screen showed', function () {
+  const byKind = { testament: { c: 3, a: 4 }, order: { c: 1, a: 4 } };
+  const s = G.books.endSummary({ c: 4, a: 8 }, SOLO, { me: { right: 4, played: 8, best: 3, fastest: null } }, byKind);
+  assertEqual(s.headline, '4 of 8 right');
+  assertEqual(s.kicker, 'Books of the Bible recap');
+  assertEqual(s.ring, { value: 0.5, label: 'Right' });
+  assertEqual(s.stats.map(function (x) { return x.label + '=' + x.value; }), ['Best streak=3']);
+  assertEqual([s.panel.title, typeof s.panel.draw], ['By kind of round', 'function']);
+  assert(!G.books.endSummary({ c: 4, a: 8 }, SOLO, STATS_SOLO, { testament: { c: 4, a: 8 } }).panel, 'one kind is not a breakdown');
+  const two = G.books.endSummary({ c: 7, a: 10 }, TWO, STATS_TWO, {});
+  assertEqual(two.lines.b, '2/5 right');
+});
+
+test('books: replay plays the saved setup, with the length and time in it', function () {
+  const F = load();
+  const def = F.__defs.bibleBooks;
+  assertEqual(def.setup, true);
+  const c = F.BibleGames.books.setup({ level: 'scholar', timer: 45, length: 'short', clock: 0 });
+  assertEqual([c.level, c.timer, c.length], ['scholar', 45, 'short']);
+  assertEqual(F.BibleGames.books.isStandard({ timer: 0 }), false);
+  let seen = null;
+  F.GameUI = Object.assign({}, F.GameUI || {}, { setupOrReplay: function (a, o) { seen = o; } });
+  def.start({ config: { replay: true }, shell: {}, def: { id: 'bibleBooks' } });
+  assertEqual([seen && seen.key, seen && seen.sanitize === F.BibleGames.books.setup], ['bibleBooks:setup', true]);
+});

@@ -92,7 +92,7 @@ window.FF = window.FF || {};
 
   /* ---------- Who Am I? ---------- */
 
-  var WHO_STANDARD = { level: 'family', testament: 'all', pace: 'auto' };
+  var WHO_STANDARD = { level: 'family', testament: 'all', pace: 'auto', timer: FF.util.DEFAULT_TIMER };   // timer: a room's answer clock, seconds
   var WHO_MIN_POOL = 10;
   var WHO_CLUE_MS = 8000;
 
@@ -101,12 +101,14 @@ window.FF = window.FF || {};
     return {
       level: levelOf(s.level),
       testament: s.testament === 'OT' || s.testament === 'NT' ? s.testament : 'all',
-      pace: s.pace === 'tap' ? 'tap' : 'auto'
+      pace: s.pace === 'tap' ? 'tap' : 'auto',
+      timer: FF.util.secondsOr(s.timer, WHO_STANDARD.timer)
     };
   }
+  function whoSetup(s) { return FF.GameLength.sanitizeSetup(whoSanitize, s); }
   function whoIsStandard(s) {
     var c = whoSanitize(s);
-    return c.level === WHO_STANDARD.level && c.testament === WHO_STANDARD.testament && c.pace === WHO_STANDARD.pace;
+    return c.level === WHO_STANDARD.level && c.testament === WHO_STANDARD.testament && c.pace === WHO_STANDARD.pace && c.timer === WHO_STANDARD.timer;
   }
   function whoPool(items, cfg) {
     var c = whoSanitize(cfg);
@@ -157,18 +159,19 @@ window.FF = window.FF || {};
   /* ---------- Verse Rush ---------- */
 
   var VERSE_KINDS = ['build', 'where'];
-  var VERSE_STANDARD = { level: 'family', kinds: [] };
+  var VERSE_STANDARD = { level: 'family', kinds: [], timer: FF.util.DEFAULT_TIMER };   // timer in seconds, 0 = off
   var VERSE_MIN_POOL = 12;
   var MAX_TILES = { kids: 6, family: 8, scholar: 12 };
   var WHERE_EVERY = 3;        // with both kinds, every third verse asks where it is
 
   function verseSanitize(s) {
     s = s || {};
-    return { level: levelOf(s.level), kinds: kindsOf(s.kinds, VERSE_KINDS) };
+    return { level: levelOf(s.level), kinds: kindsOf(s.kinds, VERSE_KINDS), timer: FF.util.secondsOr(s.timer, VERSE_STANDARD.timer) };
   }
+  function verseSetup(s) { return FF.GameLength.sanitizeSetup(verseSanitize, s); }
   function verseIsStandard(s) {
     var c = verseSanitize(s);
-    return c.level === VERSE_STANDARD.level && !c.kinds.length;
+    return c.level === VERSE_STANDARD.level && !c.kinds.length && c.timer === VERSE_STANDARD.timer;
   }
   function versePool(items, cfg) { return atLevel(items, verseSanitize(cfg).level, VERSE_MIN_POOL); }
 
@@ -278,18 +281,19 @@ window.FF = window.FF || {};
   /* ---------- Books of the Bible ---------- */
 
   var BOOK_KINDS = ['testament', 'division', 'next', 'order'];
-  var BOOKS_STANDARD = { level: 'family', kinds: [] };
+  var BOOKS_STANDARD = { level: 'family', kinds: [], timer: FF.util.DEFAULT_TIMER };   // timer in seconds, 0 = off
   var BOOK_BASE = { testament: 6, division: 8, next: 8, order: 10 };
   // Parts whose names could fairly fit each other's books are never offered together.
   var DIV_CLASH = { prophecy: ['major', 'minor'], major: ['prophecy'], minor: ['prophecy'], acts: ['history'], history: ['acts'] };
 
   function booksSanitize(s) {
     s = s || {};
-    return { level: levelOf(s.level), kinds: kindsOf(s.kinds, BOOK_KINDS) };
+    return { level: levelOf(s.level), kinds: kindsOf(s.kinds, BOOK_KINDS), timer: FF.util.secondsOr(s.timer, BOOKS_STANDARD.timer) };
   }
+  function booksSetup(s) { return FF.GameLength.sanitizeSetup(booksSanitize, s); }
   function booksIsStandard(s) {
     var c = booksSanitize(s);
-    return c.level === BOOKS_STANDARD.level && !c.kinds.length;
+    return c.level === BOOKS_STANDARD.level && !c.kinds.length && c.timer === BOOKS_STANDARD.timer;
   }
   /* Kids: the best-known books. Family adds most of the rest. Scholar plays all 66. */
   function booksPool(books, level) {
@@ -531,20 +535,26 @@ window.FF = window.FF || {};
 
   /* One number decides the whole deal. It is drawn first, before anything
      else uses the random source, so a challenge or a room deals the same
-     everywhere. Daily, challenge and room runs skip the setup screen. */
+     everywhere. Daily, challenge and room runs skip the setup screen; Play again reuses the saved one. */
   function begin(api, spec, play) {
     if (racingNow()) FF.Random.seed(FF.Random.roundSeed(FF.Room.current().meta.seed, api.def.id, 'deck'));
     var seed = Math.floor(rand0() * 4294967296);
     if (racingNow() || api.config.daily || api.config.challenge) { play(spec.standard, seed); return; }
-    setupScreen(api, spec, function (cfg) {
-      if (!stillShown(api)) return;
-      if (!spec.isStandard(cfg)) api.config.customRules = true;
-      play(cfg, seed);
+    FF.GameUI.setupOrReplay(api, {
+      key: spec.key, sanitize: spec.setup,
+      show: function (go) { setupScreen(api, spec, go); },
+      play: function (cfg) {
+        if (!stillShown(api)) return;
+        FF.GameLength.apply(api, cfg);
+        if (!spec.isStandard(cfg)) api.config.customRules = true;
+        play(cfg, seed);
+      }
     });
   }
 
   /* ================= setup screen =================
-     spec: { key, name, title, standard, sanitize, isStandard,
+     The rules, the time per answer (timer) and the game length (length, clock) are all set here.
+     spec: { key, name, title, standard, sanitize, setup, isStandard, timer (true to ask for a time per answer),
              rows: [{ field, label, desc, options: [{ value, label, icon }] }],
              chips: { field, label, all, name(k), icon(k) } or null,
              count(cfg), min, ready(n), start } */
@@ -553,7 +563,7 @@ window.FF = window.FF || {};
     api.shell.hideTimer();
     FF.ui.clear(root);
     if (FF.GameLength && FF.GameLength.pause) FF.GameLength.pause();
-    var cfg = spec.sanitize(store().get(spec.key, null) || spec.standard);
+    var cfg = spec.setup(store().get(spec.key, null) || spec.standard);
     var chosen = spec.chips ? setOf(cfg[spec.chips.field].length ? cfg[spec.chips.field] : spec.chips.all) : null;
 
     var stage = FF.GameUI.stage({ wide: true, className: 'bq bq-setup bg-setup' });
@@ -568,6 +578,10 @@ window.FF = window.FF || {};
         onChange: function (v) { cfg[row.field] = v; api.audio.play('tap'); sync(); }
       }), row.desc));
     });
+    if (spec.timer) {
+      var timerRow = FF.GameUI.timerRow(t('bqTimePerQuestion', 'Time per question'), cfg.timer, function (s) { cfg.timer = s; sync(); });
+      if (timerRow) rowsBox.appendChild(timerRow);
+    }
     stage.appendChild(rowsBox);
 
     var chipEls = [];
@@ -591,6 +605,9 @@ window.FF = window.FF || {};
       stage.appendChild(chipRow);
     }
 
+    stage.appendChild(FF.ui.el('h3', { class: 'bq-setup__h' }, t('gameLength', 'Game length')));
+    stage.appendChild(FF.GameLength.picker(cfg));
+
     var foot = FF.ui.div('qm-pick__foot bq-setup__foot');
     var note = FF.ui.el('p', { class: 'qm-pick__summary', 'aria-live': 'polite' });
     foot.appendChild(note);
@@ -599,7 +616,7 @@ window.FF = window.FF || {};
       class: 'btn-lg btn-ghost', icon: 'restart',
       onClick: function () {
         api.audio.play('click');
-        try { store().set(spec.key, spec.sanitize(spec.standard)); } catch (e) { /* storage full */ }
+        try { store().set(spec.key, spec.setup(spec.standard)); } catch (e) { /* storage full */ }
         setupScreen(api, spec, onGo);     // redraw, so every control shows the standard choice
       }
     }));
@@ -620,7 +637,7 @@ window.FF = window.FF || {};
       var c = {};
       Object.keys(cfg).forEach(function (k) { c[k] = cfg[k]; });
       if (spec.chips) c[spec.chips.field] = spec.chips.all.filter(function (k) { return chosen[k]; });
-      return spec.sanitize(c);
+      return spec.setup(c);
     }
 
     function sync() {
@@ -670,56 +687,76 @@ window.FF = window.FF || {};
     } };
   }
 
-  function finishGame(api, totals) {
+  /* The end of a run: the ranked rows and points come from the scoring record, the shared end screen
+     draws them (a room sends no summary, its own snapshot does the talking). */
+  function finishGame(api, totals, summary) {
     var res = api.scoring.results ? api.scoring.results() : null;
     var ranked = (res && res.results) || [];
     var best = 0;
     ranked.forEach(function (r) { if (r.bestStreak > best) best = r.bestStreak; });
-    api.audio.play('winner');
     api.end({
       results: ranked, winnerId: res ? res.winnerId : null, bestStreak: best,
-      quizCorrect: totals.c, quizAnswered: totals.a
+      quizCorrect: totals.c, quizAnswered: totals.a,
+      summary: summary
     });
   }
 
-  /* How everyone did, and what the game met, before the results. */
-  function recap(api, o) {
-    var root = api.shell.root;
-    FF.ui.clear(root);
-    var totals = o.totals;
-    var stage = FF.GameUI.stage({ className: 'qm-recap bq-recap bg-recap' });
-    var pct = totals.a ? Math.round(totals.c / totals.a * 100) : 0;
-    var ring = FF.ui.div('qm-ring');
-    ring.style.setProperty('--p', String(pct));
-    ring.appendChild(FF.ui.span('qm-ring__num', pct + '%'));
-    stage.appendChild(ring);
-    stage.appendChild(FF.GameUI.kicker(o.kicker));
-    stage.appendChild(FF.GameUI.prompt(t('qmRecapTitle', '{c} of {a} right', { c: totals.c, a: totals.a }), 'xl'));
+  /* What the end screen shows (FF.EndScreen), the same for the three games. Pure.
+     totals: { c, a }; stats[id] = { right, played, best, fastest (ms) }; panel: the game's own list, or null. */
+  function quizSummary(kicker, totals, scorers, stats, panel) {
+    var s = {
+      headline: t('qmRecapTitle', '{c} of {a} right', { c: totals.c, a: totals.a }),
+      kicker: kicker,
+      ring: { value: totals.a ? totals.c / totals.a : 0, label: t('bqRecapRing', 'Right') }
+    };
+    var parts = FF.GameUI.quizPlayerParts(scorers, stats);
+    if (parts.stats) s.stats = parts.stats;
+    if (parts.lines) s.lines = parts.lines;
+    if (panel) s.panel = panel;
+    return s;
+  }
 
-    var people = FF.ui.el('ul', { class: 'qm-people' });
-    o.scorers.slice().sort(function (a, b) {
-      return (api.scoring.get(b.id) || 0) - (api.scoring.get(a.id) || 0);
-    }).forEach(function (e) {
-      var s = totals.stats[e.id] || { c: 0, a: 0 };
-      var li = FF.ui.el('li', { class: 'qm-person' });
-      var ava = FF.ui.span('qm-person__ava');
-      if (FF.Players && FF.Players.avatarEl) ava.appendChild(FF.Players.avatarEl(e, ''));
-      li.appendChild(ava);
-      var who = FF.ui.div('qm-person__who');
-      who.appendChild(FF.ui.span('qm-person__name', e.name || t('playerLabel', 'Player')));
-      var rec = (api.scoring.record && api.scoring.record(e.id)) || {};
-      var bits = [t('qmRightOf', '{c}/{a} right', { c: s.c, a: s.a })];
-      if (rec.bestStreak > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: rec.bestStreak }));
-      who.appendChild(FF.ui.span('qm-person__meta', bits.join(' · ')));
-      li.appendChild(who);
-      li.appendChild(FF.ui.span('qm-person__score', FF.util.formatNumber(api.scoring.get(e.id) || 0)));
-      people.appendChild(li);
+  /* met: [{ name, right, clue }] */
+  function whoEndSummary(totals, scorers, stats, met) {
+    return quizSummary(t('bwRecapKicker', 'Who Am I? recap'), totals, scorers, stats, !(met && met.length) ? null : {
+      title: t('bwMet', 'People you met'),
+      draw: function (body) {
+        var ul = FF.ui.el('ul', { class: 'bw-met' });
+        met.forEach(function (m) {
+          var li = FF.ui.el('li', { class: m.right ? 'is-right' : 'is-wrong' });
+          li.appendChild(FF.Icons.icon(m.right ? 'check' : 'x'));
+          li.appendChild(FF.ui.span('', m.name));
+          if (m.right) li.appendChild(FF.ui.span('bw-met__clue', t('bwClueN', 'clue {n}', { n: m.clue })));
+          ul.appendChild(li);
+        });
+        body.appendChild(ul);
+      }
     });
-    stage.appendChild(people);
-    if (o.extra) o.extra(stage);
-    stage.appendChild(FF.GameUI.action(t('seeResults', 'See results'), function () { finishGame(api, totals); }, { icon: 'trophy' }));
-    root.appendChild(stage);
-    if (FF.Nav && FF.Nav.focusFirst) FF.Nav.focusFirst(stage);
+  }
+
+  /* learnt: [{ ref, text }] */
+  function verseEndSummary(totals, scorers, stats, learnt) {
+    return quizSummary(t('bvRecapKicker', 'Verse Rush recap'), totals, scorers, stats, !(learnt && learnt.length) ? null : {
+      title: t('bqVersesMet', 'Verses from this game'),
+      draw: function (body) {
+        var box = FF.ui.div('bq bq-verses');   // .bq brings the Bible ink
+        learnt.forEach(function (q) { box.appendChild(verseCard({ ref: q.ref, text: q.text })); });
+        body.appendChild(box);
+      }
+    });
+  }
+
+  /* byKind[kind] = { c, a }; a breakdown only when two or more kinds came up. */
+  function booksEndSummary(totals, scorers, stats, byKind) {
+    var seen = {};
+    var ids = BOOK_KINDS.filter(function (k) { return byKind && byKind[k]; });
+    ids.forEach(function (k) { seen[k] = byKind[k]; });
+    return quizSummary(t('bbRecapKicker', 'Books of the Bible recap'), totals, scorers, stats, ids.length < 2 ? null : {
+      title: t('bbByKind', 'By kind of round'),
+      draw: function (body) {
+        FF.GameUI.breakdownRows(body, seen, function (k) { return badge(bookKindIcon(k), bookKindName(k)); }, bookKindName);
+      }
+    });
   }
 
   /* The bar at the top of a round, with a streak pill in local play. */
@@ -914,7 +951,7 @@ window.FF = window.FF || {};
   function whoSpec() {
     return {
       key: 'bibleWhoAmI:setup', name: t('bwName', 'Who Am I?'), title: t('bwSetupTitle', 'Set up Who Am I?'),
-      standard: WHO_STANDARD, sanitize: whoSanitize, isStandard: whoIsStandard,
+      standard: WHO_STANDARD, sanitize: whoSanitize, setup: whoSetup, isStandard: whoIsStandard,
       rows: [
         { field: 'level', label: t('bqLevel', 'Level'), desc: t('bwLevelDesc2', 'Kids meets the best-known people. Bible scholar meets the ones you have to dig for. Expert: spell the name with letter tiles (other names like Abram or Simon Peter count too).'), options: levelOptions() },
         { field: 'testament', label: t('bgTestament', 'Testament'), options: [
@@ -956,7 +993,7 @@ window.FF = window.FF || {};
       var met = [];          // { name, right, clue } for the recap
 
       // A room's answer clock leaves time to read every clue.
-      var timerSecs = config.timer > 0 ? Math.max(config.timer, WHO_ONLINE_MIN_SECS) : 0;
+      var timerSecs = c.timer > 0 ? Math.max(c.timer, WHO_ONLINE_MIN_SECS) : 0;
       var race = racing ? FF.Race.forGame(api, {
         rounds: rounds,
         timerMs: timerSecs * 1000,
@@ -1178,22 +1215,7 @@ window.FF = window.FF || {};
         if (offSettle) offSettle();
         api.shell.hideTimer();
         if (race) { race.end(); finishGame(api, totals); return; }
-        recap(api, {
-          kicker: t('bwRecapKicker', 'Who Am I? recap'), scorers: scorers, totals: totals,
-          extra: function (stage) {
-            if (!met.length) return;
-            stage.appendChild(FF.ui.el('h3', { class: 'qm-recap__h' }, t('bwMet', 'People you met')));
-            var ul = FF.ui.el('ul', { class: 'bw-met' });
-            met.forEach(function (m) {
-              var li = FF.ui.el('li', { class: m.right ? 'is-right' : 'is-wrong' });
-              li.appendChild(FF.Icons.icon(m.right ? 'check' : 'x'));
-              li.appendChild(FF.ui.span('', m.name));
-              if (m.right) li.appendChild(FF.ui.span('bw-met__clue', t('bwClueN', 'clue {n}', { n: m.clue })));
-              ul.appendChild(li);
-            });
-            stage.appendChild(ul);
-          }
-        });
+        finishGame(api, totals, whoEndSummary(totals, scorers, FF.GameUI.quizStats(api, scorers, totals.stats), met));
       }
 
       render();
@@ -1202,6 +1224,7 @@ window.FF = window.FF || {};
 
   FF.registerGame({
     id: 'bibleWhoAmI',
+    setup: true,
     name: 'Who Am I? (Bible)',
     description: 'Four clues, hardest first, about one of 68 people of the Bible. Guess early for the most points.',
     category: 'bible',
@@ -1237,7 +1260,7 @@ window.FF = window.FF || {};
   function verseSpec() {
     return {
       key: 'bibleVerseRush:setup', name: t('bvName', 'Verse Rush'), title: t('bvSetupTitle', 'Set up Verse Rush'),
-      standard: VERSE_STANDARD, sanitize: verseSanitize, isStandard: verseIsStandard,
+      standard: VERSE_STANDARD, sanitize: verseSanitize, setup: verseSetup, isStandard: verseIsStandard, timer: true,
       rows: [
         { field: 'level', label: t('bqLevel', 'Level'), desc: t('bvLevelDesc2', 'Kids builds short, well-known verses in a few pieces. Bible scholar builds long ones in more pieces. Expert: spell the book for Where is it? with letter tiles.'), options: levelOptions() }
       ],
@@ -1268,8 +1291,8 @@ window.FF = window.FF || {};
       var deck = verseDeal(data.verses, c, rng(seed), want, shared ? null : seenFor(VERSE_SEEN, list, want), racing);
       var spelling = isSpelled(c) && !racing;
       if (timed) FF.GameLength.manual();
-      var base = config.timer != null ? Number(config.timer) : 20;
-      var timerSecs = config.timer != null ? config.timer : 30;   // in a room, as before
+      var base = c.timer;
+      var timerSecs = c.timer;   // a room answers on the standard clock
       var totals = tallies(scorers);
       var learnt = [];
 
@@ -1623,16 +1646,7 @@ window.FF = window.FF || {};
         api.shell.hideTimer();
         api.shell.setOnTick(null);
         if (race) { race.end(); finishGame(api, totals); return; }
-        recap(api, {
-          kicker: t('bvRecapKicker', 'Verse Rush recap'), scorers: scorers, totals: totals,
-          extra: function (stage) {
-            if (!learnt.length) return;
-            stage.appendChild(FF.ui.el('h3', { class: 'qm-recap__h' }, t('bqVersesMet', 'Verses from this game')));
-            var box = FF.ui.div('bq-verses');
-            learnt.forEach(function (q) { box.appendChild(verseCard({ ref: q.ref, text: q.text })); });
-            stage.appendChild(box);
-          }
-        });
+        finishGame(api, totals, verseEndSummary(totals, scorers, FF.GameUI.quizStats(api, scorers, totals.stats), learnt));
       }
 
       render();
@@ -1641,6 +1655,7 @@ window.FF = window.FF || {};
 
   FF.registerGame({
     id: 'bibleVerseRush',
+    setup: true,
     name: 'Verse Rush',
     description: 'Build 95 well-known King James verses from their pieces, or find where a verse is. Quick and tidy scores most.',
     category: 'bible',
@@ -1675,7 +1690,7 @@ window.FF = window.FF || {};
   function booksSpec() {
     return {
       key: 'bibleBooks:setup', name: t('bbName', 'Books of the Bible'), title: t('bbSetupTitle', 'Set up Books of the Bible'),
-      standard: BOOKS_STANDARD, sanitize: booksSanitize, isStandard: booksIsStandard,
+      standard: BOOKS_STANDARD, sanitize: booksSanitize, setup: booksSetup, isStandard: booksIsStandard, timer: true,
       rows: [
         { field: 'level', label: t('bqLevel', 'Level'), desc: t('bbLevelDesc2', 'Kids plays the best-known books. Bible scholar plays all 66, with closer choices. Expert: spell the book for What comes next? with letter tiles.'), options: levelOptions() }
       ],
@@ -1701,7 +1716,7 @@ window.FF = window.FF || {};
       var deck = booksDeal(data.books, data.divisions, c, rng(seed), Math.min(rounds, 200));
       var spelling = isSpelled(c);
       if (timed) FF.GameLength.manual();
-      var base = config.timer != null ? Number(config.timer) : 20;
+      var base = c.timer;
       var totals = tallies(scorers);
       var byKind = {};
       var streaks = {};
@@ -1855,27 +1870,7 @@ window.FF = window.FF || {};
       function finish() {
         api.shell.hideTimer();
         api.shell.setOnTick(null);
-        recap(api, {
-          kicker: t('bbRecapKicker', 'Books of the Bible recap'), scorers: scorers, totals: totals,
-          extra: function (stage) {
-            var ids = BOOK_KINDS.filter(function (k) { return byKind[k]; });
-            if (ids.length < 2) return;
-            stage.appendChild(FF.ui.el('h3', { class: 'qm-recap__h' }, t('bbByKind', 'By kind of round')));
-            var box = FF.ui.div('qm-bytopic');
-            ids.forEach(function (k) {
-              var x = byKind[k];
-              var row = FF.ui.div('qm-bytopic__row');
-              row.appendChild(badge(bookKindIcon(k), bookKindName(k)));
-              var m = FF.GameUI.meter(x.a ? x.c / x.a : 0);
-              m.classList.add('qm-bytopic__meter');
-              m.setAttribute('aria-label', bookKindName(k));
-              row.appendChild(m);
-              row.appendChild(FF.ui.span('qm-bytopic__n', x.c + '/' + x.a));
-              box.appendChild(row);
-            });
-            stage.appendChild(box);
-          }
-        });
+        finishGame(api, totals, booksEndSummary(totals, scorers, FF.GameUI.quizStats(api, scorers, totals.stats), byKind));
       }
 
       render();
@@ -1884,6 +1879,7 @@ window.FF = window.FF || {};
 
   FF.registerGame({
     id: 'bibleBooks',
+    setup: true,
     name: 'Books of the Bible',
     description: 'All 66 books: which testament, which part of the Bible, what comes next, and putting them in order.',
     category: 'bible',
@@ -1919,17 +1915,19 @@ window.FF = window.FF || {};
     whoCheck: whoCheck, bookCheck: bookCheck, bookNameOfRef: bookNameOfRef, spellPoints: spellPoints,
     who: {
       STANDARD: WHO_STANDARD, sanitize: whoSanitize, isStandard: whoIsStandard,
-      pool: whoPool, deal: whoDeal, points: whoPoints
+      pool: whoPool, deal: whoDeal, points: whoPoints, setup: whoSetup, endSummary: whoEndSummary
     },
     verse: {
       KINDS: VERSE_KINDS, STANDARD: VERSE_STANDARD, MAX_TILES: MAX_TILES,
       sanitize: verseSanitize, isStandard: verseIsStandard, pool: versePool, tiles: tiles,
       deal: verseDeal, kindFor: verseKind, isRightBuild: isRightBuild, rightSoFar: rightSoFar,
-      buildPoints: buildPoints, wherePoints: wherePoints, placePoints: versePlacePoints
+      buildPoints: buildPoints, wherePoints: wherePoints, placePoints: versePlacePoints,
+      setup: verseSetup, endSummary: verseEndSummary
     },
     books: {
       KINDS: BOOK_KINDS, STANDARD: BOOKS_STANDARD, sanitize: booksSanitize, isStandard: booksIsStandard,
-      pool: booksPool, deal: booksDeal, isRightOrder: isRightOrder, points: bookPoints
+      pool: booksPool, deal: booksDeal, isRightOrder: isRightOrder, points: bookPoints,
+      setup: booksSetup, endSummary: booksEndSummary
     }
   };
 
