@@ -512,6 +512,89 @@ window.FF = window.FF || {};
 
   /* ================= setup ================= */
 
+  /* The game's own setup: the rules plus how long it lasts (length and clock) and the answer time
+     (timer, seconds, 0 = no countdown). Never part of the rules a room or a leaderboard checks. */
+  function sanitizeSetup(s) {
+    var c = R.sanitize(s);
+    var len = FF.GameLength.sanitize(s);
+    c.length = len.length;
+    c.clock = len.clock;
+    c.timer = FF.util.secondsOr(s && s.timer, FF.util.DEFAULT_TIMER);
+    return c;
+  }
+  /* A standard run: the standard rules and the standard answer time. */
+  function isStandardSetup(c) { return R.isStandard(c) && FF.util.secondsOr(c.timer, FF.util.DEFAULT_TIMER) === FF.util.DEFAULT_TIMER; }
+
+  /* What a board's answer was, in words. */
+  function answerText(rd) {
+    if (rd.twist === 'swapped') return t('wmAnsSwapped', '{a} and {b}', { a: cardName(rd.answer.ids[0]), b: cardName(rd.answer.ids[1]) });
+    return rd.answer.ids.map(cardName).join(', ');
+  }
+
+  /* What the end screen shows (FF.EndScreen) for a solo or pass and play game. Pure.
+     history: every board played, { round, ok, who, points }. best: Endless only, { isNew } or { value }. */
+  function endSummary(cfg, totals, scorers, stats, history, best) {
+    var endless = cfg.level === 'endless';
+    var s = {};
+    var solo = scorers.length === 1;
+    if (endless) {
+      var reached = 0;
+      scorers.forEach(function (e) { reached = Math.max(reached, (stats[e.id] || {}).reached || 0); });
+      s.headline = t('wmRecapEndless', 'You reached {n} pictures', { n: reached });
+      if (best && best.isNew) s.best = { isNew: true };
+      else if (best && best.value != null) s.best = { text: t('wmBestN', 'Your best: {n} pictures', { n: best.value }) };
+    } else {
+      s.headline = t('wmRecapTitle', '{c} of {a} boards spotted', { c: totals.right, a: totals.played });
+      s.note = summary(cfg);
+      s.ring = { value: totals.played ? totals.right / totals.played : 0, label: t('wmRecapRing', 'Spotted') };
+    }
+    if (solo) {
+      var mine = stats[scorers[0].id] || {};
+      var list = [];
+      if (endless) list.push({ icon: 'target', label: t('wmStatRight', 'Right'), value: mine.right + '/' + mine.played });
+      if (mine.best > 1) list.push({ icon: 'flame', label: t('gsStatStreak', 'Best streak'), value: String(mine.best) });
+      if (list.length) s.stats = list;
+    } else {
+      s.lines = {};
+      scorers.forEach(function (e) {
+        var st = stats[e.id] || { right: 0, played: 0 };
+        var bits = [t('qmRightOf', '{c}/{a} right', { c: st.right, a: st.played })];
+        if (endless) bits.push(t('wmNPictures', '{n} pictures', { n: st.reached }));
+        if (st.best > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: st.best }));
+        s.lines[e.id] = bits.join(' · ');
+      });
+    }
+    var names = {};
+    scorers.forEach(function (e) { names[e.id] = e.name || t('playerLabel', 'Player'); });
+    if (history && history.length) {
+      s.rounds = history.map(function (h) {
+        return {
+          label: answerText(h.round), mark: h.ok ? 'right' : 'wrong', points: h.points,
+          note: twistName(h.round.twist) + (solo ? '' : ' · ' + names[h.who])
+        };
+      });
+    }
+    return s;
+  }
+
+  /* The same for an online match: this phone's game only. Ranks and points come from the room. */
+  function roomSummary(rows, total, myUid, who, settings) {
+    var top = rows[0];
+    var meWon = !!top && top.uid === myUid && !(rows[1] && rows[1].place === 1);
+    var s = {
+      headline: meWon ? t('wmYouWin', 'You spotted the most!')
+        : top ? t('wmWinner', '{name} spotted the most!', { name: who(top.uid).name }) : t('gsOver', 'Game over'),
+      note: summary(settings),
+      lines: {}
+    };
+    rows.forEach(function (r) {
+      var bits = [t('qmRightOf', '{c}/{a} right', { c: r.right || 0, a: total })];
+      if (r.best > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: r.best }));
+      s.lines[r.uid] = bits.join(' · ');
+    });
+    return s;
+  }
+
   function segmented(label, items, current, onPick) {
     var wrap = FF.ui.div('wm-field');
     wrap.appendChild(FF.ui.el('h3', { class: 'wm-h' }, label));
@@ -538,8 +621,7 @@ window.FF = window.FF || {};
 
   function setupScreen(api, onGo) {
     api.shell.hideTimer();
-    if (FF.GameLength && FF.GameLength.pause) FF.GameLength.pause();
-    var c = R.sanitize(store().get(SETUP_KEY, null) || oldSetup() || R.STANDARD);
+    var c = sanitizeSetup(store().get(SETUP_KEY, null) || oldSetup() || R.STANDARD);
     var f = frame(api, 'wm--setup');
     var hero = FF.ui.div('wm-hero');
     var demo = { cols: 3, rows: 2, slots: 6 };
@@ -574,6 +656,13 @@ window.FF = window.FF || {};
     var choices = segmented(t('wmChoices', 'Answers to pick from'), R.CHOICES.map(function (n) { return { id: n, label: String(n) }; }), c.choices, function (v) { c.choices = v; api.audio.play('tap'); sync(); });
     var twists = segmented(t('wmTwists', 'Twists'), [{ id: 'gone', label: t('wmGoneOnly', 'Gone only') }, { id: 'mix', label: t('wmTwMix', 'Mix them up') }], c.twists, function (v) { c.twists = v; api.audio.play('tap'); sync(); });
     [theme, secs, choices, twists].forEach(function (x) { p.appendChild(x.el); });
+    var timerRow = FF.GameUI.timerRow(t('wmAnswerTime', 'Time to answer'), c.timer, function (v) { c.timer = v; sync(); });
+    if (timerRow) p.appendChild(timerRow);
+    // Endless has no rounds to count or clock to run, so it has no length.
+    var lengthBox = FF.ui.div('');
+    lengthBox.appendChild(FF.ui.el('h3', { class: 'wm-h' }, t('gameLength', 'Game length')));
+    lengthBox.appendChild(FF.GameLength.picker(c));
+    p.appendChild(lengthBox);
 
     var foot = FF.ui.div('wm-setup__foot');
     var info = FF.ui.el('p', { class: 'wm-note', 'aria-live': 'polite' });
@@ -582,10 +671,9 @@ window.FF = window.FF || {};
     go.appendChild(glyph('eye'));
     go.appendChild(FF.ui.span('', t('wmStart', 'Start')));
     go.addEventListener('click', function () {
-      var cfg = R.sanitize(c);
+      var cfg = sanitizeSetup(c);
       try { store().set(SETUP_KEY, cfg); } catch (e) { /* storage full */ }
       api.audio.play('roundStart');
-      if (FF.GameLength && FF.GameLength.resume) FF.GameLength.resume();
       onGo(cfg);
     });
     foot.appendChild(go);
@@ -595,6 +683,7 @@ window.FF = window.FF || {};
       levelBtns.forEach(function (x) { x.el.classList.toggle('is-on', x.id === c.level); x.el.setAttribute('aria-pressed', x.id === c.level ? 'true' : 'false'); });
       theme.sync(c.theme); secs.sync(c.seconds); choices.sync(c.choices); twists.sync(c.twists);
       choices.el.classList.toggle('is-off', c.level === 'expert');
+      lengthBox.style.display = c.level === 'endless' ? 'none' : '';
       var ranked = FF.Leaderboards && FF.Leaderboards.active && FF.Leaderboards.active(api.def);
       var notes = [];
       if (c.level === 'expert') notes.push(t('wmExpertNote', 'Expert: spell each missing picture with letter tiles.'));
@@ -602,7 +691,7 @@ window.FF = window.FF || {};
         var best = Number(store().get(BEST_KEY, 0)) || 0;
         notes.push(best ? t('wmBestN', 'Your best: {n} pictures', { n: best }) : t('wmEndlessNote', 'One more picture after every right answer.'));
       }
-      if (ranked && !R.isStandard(c)) notes.push(t('nrUnranked', 'Leaderboards use the standard settings'));
+      if (ranked && !isStandardSetup(c)) notes.push(t('nrUnranked', 'Leaderboards use the standard settings'));
       info.textContent = notes.join(' · ');
     }
     sync();
@@ -619,6 +708,8 @@ window.FF = window.FF || {};
   }
 
   function play(api, cfg, seed) {
+    // The answer time is the game's own setup field; the standard runs (daily, challenge) carry none.
+    var answerBase = FF.util.secondsOr(cfg && cfg.timer, FF.util.DEFAULT_TIMER);
     cfg = R.sanitize(cfg);
     var config = api.config;
     var scorers = scorerList(config);
@@ -628,8 +719,6 @@ window.FF = window.FF || {};
     var rounds = endless ? Infinity : FF.GameLength.rounds(api, cfg.rounds || 8, 0);
     if (!endless && !timed && np > 1) rounds = Math.ceil(rounds / np) * np;
     if (timed) FF.GameLength.manual();
-    var answerBase = Number(config.timer);
-    if (!(answerBase >= 0)) answerBase = R.ANSWER_SECS;
 
     var f = frame(api, 'wm--play');
     var k = -1;
@@ -637,6 +726,7 @@ window.FF = window.FF || {};
     var stats = {};
     scorers.forEach(function (e) { stats[e.id] = { right: 0, played: 0, fastest: null, streak: 0, best: 0, n: R.ENDLESS_START, out: false, prev: [], reached: 0 }; });
     var totals = { right: 0, played: 0 };
+    var history = [];
     var roundChip = chip('', 'wm-chip--round');
     var levelChip = chip(levelName(cfg.level), 'wm-chip--level wm-lv-' + cfg.level);
     f.chips.appendChild(roundChip);
@@ -657,7 +747,7 @@ window.FF = window.FF || {};
     }
     function next() {
       k++;
-      if (over()) { recap(); return; }
+      if (over()) { finishRun(); return; }
       render();
     }
 
@@ -679,7 +769,7 @@ window.FF = window.FF || {};
 
     function render() {
       var entity = nextPlayer();
-      if (!entity) { recap(); return; }
+      if (!entity) { finishRun(); return; }
       var st = stats[entity.id];
       var rd = endless ? R.deal(cfg, seed, k, { n: st.n, prev: st.prev }) : R.deal(cfg, seed, k, { step: Math.floor(k / np) });
       preload(rd);
@@ -791,6 +881,7 @@ window.FF = window.FF || {};
           if (res.ok) st.n = Math.min(st.n + 1, R.ENDLESS_MAX);
           else st.out = true;
         }
+        history.push({ round: rd, ok: res.ok, who: entity.id, points: pts.total });
         panel.finish(res.ok);
         showTruth(board, rd, a || {}, res);
         FF.ui.clear(card);
@@ -823,68 +914,30 @@ window.FF = window.FF || {};
       }
     }
 
-    function recap() {
+    function finishRun() {
       api.shell.hideTimer();
       api.shell.setOnTick(null);
-      FF.ui.clear(f.host);
-      FF.ui.clear(f.panel);
-      FF.ui.clear(f.chips);
-      f.root.classList.remove('is-study', 'is-open', 'is-revealed');
-      f.root.classList.add('is-recap');
-      var box = FF.ui.div('wm-recap');
-      var best = 0;
+      var bestNow = null;
       if (endless) {
-        scorers.forEach(function (e) { best = Math.max(best, stats[e.id].reached); });
+        var reachedMax = 0;
+        scorers.forEach(function (e) { reachedMax = Math.max(reachedMax, stats[e.id].reached); });
         var old = Number(store().get(BEST_KEY, 0)) || 0;
-        if (best > old) { try { store().set(BEST_KEY, best); } catch (e) { /* storage full */ } }
-        box.appendChild(FF.ui.el('h2', { class: 'wm-h wm-h--xl' }, t('wmRecapEndless', 'You reached {n} pictures', { n: best })));
-        box.appendChild(FF.ui.el('p', { class: 'wm-note' }, best > old ? t('wmNewBest', 'A new personal best!') : t('wmBestN', 'Your best: {n} pictures', { n: Math.max(old, best) })));
-      } else {
-        var pct = totals.played ? Math.round(totals.right / totals.played * 100) : 0;
-        var ring = FF.ui.div('wm-recap__ring');
-        ring.style.setProperty('--p', String(pct));
-        ring.appendChild(FF.ui.span('', pct + '%'));
-        box.appendChild(ring);
-        box.appendChild(FF.ui.el('h2', { class: 'wm-h wm-h--xl' }, t('wmRecapTitle', '{c} of {a} boards spotted', { c: totals.right, a: totals.played })));
-        box.appendChild(FF.ui.el('p', { class: 'wm-note' }, summary(cfg)));
+        if (reachedMax > old) {
+          try { store().set(BEST_KEY, reachedMax); } catch (e) { /* storage full */ }
+          bestNow = { isNew: true };
+        } else bestNow = { value: Math.max(old, reachedMax) };
       }
-      var people = FF.ui.el('ol', { class: 'wm-list' });
-      scorers.slice().sort(function (a, b) { return (api.scoring.get(b.id) || 0) - (api.scoring.get(a.id) || 0); }).forEach(function (e, i) {
-        var s = stats[e.id];
-        var li = FF.ui.el('li', { class: 'wm-row' + (i === 0 ? ' is-top' : '') });
-        li.appendChild(FF.ui.span('wm-row__place', String(i + 1)));
-        var ava = FF.ui.span('wm-row__ava');
-        if (FF.Players && FF.Players.avatarEl) ava.appendChild(FF.Players.avatarEl(e, ''));
-        li.appendChild(ava);
-        var who = FF.ui.span('wm-row__name');
-        who.appendChild(FF.ui.span('', e.name || t('playerLabel', 'Player')));
-        var bits = [t('qmRightOf', '{c}/{a} right', { c: s.right, a: s.played })];
-        if (endless) bits.push(t('wmNPictures', '{n} pictures', { n: s.reached }));
-        if (s.best > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: s.best }));
-        who.appendChild(FF.ui.span('wm-row__meta', bits.join(' · ')));
-        li.appendChild(who);
-        li.appendChild(FF.ui.span('wm-row__pts', FF.util.formatNumber(api.scoring.get(e.id) || 0)));
-        people.appendChild(li);
-      });
-      box.appendChild(people);
-      var go = FF.ui.el('button', { type: 'button', class: 'wm-btn wm-btn--go wm-btn--big' });
-      if (FF.Icons && FF.Icons.icon) go.appendChild(FF.Icons.icon('trophy'));
-      go.appendChild(FF.ui.span('', t('seeResults', 'See results')));
-      go.addEventListener('click', end);
-      box.appendChild(go);
-      f.panel.appendChild(box);
-      api.audio.play('winner');
-      if (FF.Nav && FF.Nav.focusFirst) FF.Nav.focusFirst(box);
-    }
-
-    function end() {
       var res = api.scoring.results ? api.scoring.results() : null;
       var best = 0, fastest = null;
       Object.keys(stats).forEach(function (id) {
         best = Math.max(best, stats[id].best);
         if (stats[id].fastest != null && (fastest == null || stats[id].fastest < fastest)) fastest = stats[id].fastest / 1000;
       });
-      api.end({ results: (res && res.results) || [], winnerId: res ? res.winnerId : null, bestStreak: best, fastest: fastest, quizCorrect: totals.right, quizAnswered: totals.played });
+      api.end({
+        results: (res && res.results) || [], winnerId: res ? res.winnerId : null,
+        bestStreak: best, fastest: fastest, quizCorrect: totals.right, quizAnswered: totals.played,
+        summary: endSummary(cfg, totals, scorers, stats, history, bestNow)
+      });
     }
 
     next();
@@ -897,14 +950,13 @@ window.FF = window.FF || {};
      changed board and the answer controls), reveal (the truth and everyone's results). */
 
   var NUDGE_MS = 8000;
-  var AUTO_SCORES_MS = 90000;
 
   function online(api, room) {
     var f = frame(api, 'wm--play wm--online');
     api.shell.hideTimer();
     if (FF.Race && FF.Race.begin) FF.Race.begin(api.def.id, { rounds: 1, mode: 'parallel' });
     var client = FF.WhatsMissingClient.create({ room: room, onChange: schedule });
-    var ended = false, pending = null, nudged = {}, autoScores = null, finishedShown = false;
+    var ended = false, pending = null, nudged = {}, finishedShown = false;
     var autoSent = null;
     var shown = null;        // matchId|k of the round on screen
     var phaseShown = null;   // matchId|k|phase drawn
@@ -932,11 +984,10 @@ window.FF = window.FF || {};
       ended = true;
       clearInterval(ticker);
       if (pending) clearTimeout(pending);
-      if (autoScores) clearTimeout(autoScores);
       client.stop();
       if (FF.Race && FF.Race.end) { try { FF.Race.end(); } catch (e) { /* not running */ } }
     }
-    function finish() { if (ended) return; cleanup(); api.end({}); }
+    function finish(summary) { if (ended) return; cleanup(); api.end(summary ? { summary: summary } : {}); }
     function maybeNudge(key, due) {
       if (nudged[key] || !due) return;
       if (client.serverNow() - due < NUDGE_MS) return;
@@ -1087,7 +1138,7 @@ window.FF = window.FF || {};
       panel = null;
       tapHandler = null;
       preload(rd);
-      f.root.classList.remove('is-revealed', 'is-open', 'is-recap');
+      f.root.classList.remove('is-revealed', 'is-open');
       FF.ui.clear(f.host);
       layout();
     }
@@ -1190,47 +1241,7 @@ window.FF = window.FF || {};
 
     function showEnd(wm, v) {
       finishedShown = true;
-      board = null;
-      FF.ui.clear(f.host);
-      FF.ui.clear(f.panel);
-      FF.ui.clear(f.chips);
-      clock.idle();
-      f.root.classList.remove('is-study', 'is-open', 'is-revealed');
-      f.root.classList.add('is-recap');
-      var rows = (wm.result && wm.result.rows) || [];
-      var top = rows[0];
-      var meWon = !!top && top.uid === v.uid && !(rows[1] && rows[1].place === 1);
-      var box = FF.ui.div('wm-recap wm-recap--room');
-      box.appendChild(FF.ui.el('h2', { class: 'wm-h wm-h--xl' }, meWon ? t('wmYouWin', 'You spotted the most!')
-        : top ? t('wmWinner', '{name} spotted the most!', { name: who(top.uid).name }) : t('gsOver', 'Game over')));
-      box.appendChild(FF.ui.el('p', { class: 'wm-note' }, summary(wm.settings)));
-      var list = FF.ui.el('ol', { class: 'wm-list' });
-      rows.forEach(function (r) {
-        var li = FF.ui.el('li', { class: 'wm-row' + (r.place === 1 ? ' is-top' : '') + (r.uid === v.uid ? ' is-me' : '') });
-        li.appendChild(FF.ui.span('wm-row__place', String(r.place)));
-        var ava = FF.ui.span('wm-row__ava');
-        if (FF.Players && FF.Players.avatarEl) ava.appendChild(FF.Players.avatarEl(who(r.uid), ''));
-        li.appendChild(ava);
-        var nm = FF.ui.span('wm-row__name');
-        nm.appendChild(FF.ui.span('', who(r.uid).name));
-        var bits = [t('qmRightOf', '{c}/{a} right', { c: r.right || 0, a: wm.total })];
-        if (r.best > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: r.best }));
-        nm.appendChild(FF.ui.span('wm-row__meta', bits.join(' · ')));
-        li.appendChild(nm);
-        li.appendChild(FF.ui.span('wm-row__pts', FF.util.formatNumber(r.points || 0)));
-        list.appendChild(li);
-      });
-      box.appendChild(list);
-      var go = FF.ui.el('button', { type: 'button', class: 'wm-btn wm-btn--go wm-btn--big' });
-      if (FF.Icons && FF.Icons.icon) go.appendChild(FF.Icons.icon('trophy'));
-      go.appendChild(FF.ui.span('', t('srtSeeScores', 'See scores')));
-      go.addEventListener('click', function () { api.audio.play('click'); finish(); });
-      box.appendChild(go);
-      f.panel.appendChild(box);
-      api.audio.play(meWon ? 'winner' : 'roundEnd');
-      if (meWon && animationsOn() && FF.Confetti) FF.Confetti.burst(100);
-      if (FF.Nav && FF.Nav.focusFirst) FF.Nav.focusFirst(box);
-      if (!autoScores) autoScores = setTimeout(finish, AUTO_SCORES_MS);
+      finish(roomSummary((wm.result && wm.result.rows) || [], wm.total, v.uid, who, wm.settings));
     }
 
     render();
@@ -1274,6 +1285,7 @@ window.FF = window.FF || {};
     modes: ['solo', 'turn'],
     defaultMode: 'solo',
     leaderboard: true,
+    setup: true,
     room: ROOM,
     howToPlay: [
       'Study the board of picture tiles before the time runs out (or tap I’m ready).',
@@ -1288,10 +1300,16 @@ window.FF = window.FF || {};
       // One number decides every board, drawn first so a challenge deals the same everywhere.
       var seed = Math.floor(rand0() * 4294967296);
       if (api.config.daily || api.config.challenge) { play(api, R.STANDARD, seed); return; }
-      setupScreen(api, function (cfg) {
-        if (!stillShown(api)) return;
-        if (!R.isStandard(cfg)) api.config.customRules = true;
-        play(api, cfg, seed);
+      FF.GameUI.setupOrReplay(api, {
+        key: SETUP_KEY, sanitize: sanitizeSetup,
+        show: function (go) { setupScreen(api, go); },
+        play: function (cfg) {
+          if (!stillShown(api)) return;
+          // Endless has no rounds or clock, so it plays with the standard length.
+          FF.GameLength.apply(api, cfg.level === 'endless' ? FF.GameLength.sanitize() : cfg);
+          if (!isStandardSetup(cfg)) api.config.customRules = true;
+          play(api, cfg, seed);
+        }
       });
     }
   });
@@ -1300,6 +1318,7 @@ window.FF = window.FF || {};
     frame: frame, makeBoard: makeBoard, flipTo: flipTo, answerPanel: answerPanel, showTruth: showTruth,
     saidLine: saidLine, pointsLine: pointsLine, question: question, summary: summary, cardName: cardName,
     picEl: picEl, preload: preload, clockBar: clockBar, chip: chip, glyph: glyph, levelName: levelName, twistName: twistName,
-    holesOf: holesOf, maskedSet: maskedSet, roomFields: roomFields, online: online
+    holesOf: holesOf, maskedSet: maskedSet, roomFields: roomFields, online: online,
+    endSummary: endSummary, roomSummary: roomSummary, sanitizeSetup: sanitizeSetup, isStandardSetup: isStandardSetup
   };
 })();

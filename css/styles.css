@@ -1245,6 +1245,16 @@ ol.end-table, ol.end-rounds { list-style: none; margin: 0; padding: 0; text-alig
 .end-round__label { flex: 1; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
 .end-round__note { color: var(--muted); font-size: var(--fs-sm); }
 .end-round__pts { flex: none; font-weight: 800; font-variant-numeric: tabular-nums; min-width: 3ch; text-align: right; }
+/* Things to learn: flags, logos and sayings a game puts in the end screen's panel. */
+.end-learn { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: var(--sp-2); }
+.end-learn li { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); background: var(--surface-2); font-weight: 700; font-size: var(--fs-sm); min-width: 0; overflow-wrap: anywhere; }
+.end-learn img { width: 32px; height: auto; flex: none; border-radius: 3px; }
+.end-learn--logos img { width: 30px; height: 30px; object-fit: contain; padding: 3px; border-radius: 8px; background: #fff; }
+.end-sayings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.end-sayings li { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--surface-2); border-left: 5px solid var(--success); }
+.end-sayings li.is-miss { border-left-color: var(--danger); }
+.end-sayings__text { margin: 0; font-weight: 700; }
+.end-sayings__mean { margin: 2px 0 0; color: var(--muted); font-size: var(--fs-sm); }
 
 .end-note { color: var(--muted); }
 /* Every button the same size: a grid of equal cells. */

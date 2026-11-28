@@ -63,3 +63,12 @@ test('gameLength: apply sets the config and starts the clock only when timed', f
   FF.GameLength.apply(api, { clock: 600 });
   assertEqual([api.config.clock, starts, stops >= 2], [600, 1, true]);
 });
+
+test('gameLength: sanitize keeps a known length and a clock of 0 to 120 minutes', function () {
+  const FF = load();
+  assertEqual(FF.GameLength.sanitize(), { length: 'normal', clock: 0 });
+  assertEqual(FF.GameLength.sanitize({ length: 'long', clock: 600 }), { length: 'long', clock: 600 });
+  assertEqual(FF.GameLength.sanitize({ length: 'huge', clock: -5 }), { length: 'normal', clock: 0 });
+  assertEqual(FF.GameLength.sanitize({ clock: 99999 }).clock, 7200);
+  assertEqual(FF.GameLength.sanitize({ clock: 'abc' }).clock, 0);
+});

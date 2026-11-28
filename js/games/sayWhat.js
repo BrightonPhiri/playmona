@@ -29,7 +29,6 @@ window.FF = window.FF || {};
   var LOOK_KEY = 'sayWhat:look';
   var SEEN_KEY = 'sayWhat:seen';
   var LOOKS = ['bubble', 'chalk'];
-  var AUTO_SCORES_MS = 90000;
   var NUDGE_MS = 8000;
 
   function G() { return FF.GeoSpinGame; }
@@ -60,6 +59,63 @@ window.FF = window.FF || {};
   function answerName(a) { return a === 'choice' ? t('swChoices', 'Pick a word') : t('swTiles', 'Letter tiles'); }
   function lookName(l) { return l === 'chalk' ? t('swChalk', 'Chalkboard') : t('swBubble', 'Speech bubble'); }
   function summary(s) { return [packsName(s.packs), levelName(s.level), answerName(s.answer)].join(' · '); }
+
+  /* What the end screen shows (FF.EndScreen) for a solo or turns game. Pure.
+     bests: each player's best streak. played: every saying of the round, { ok, round }. */
+  function endSummary(cfg, totals, scorers, stats, bests, played) {
+    var s = {
+      headline: t('swRecapTitle', '{c} of {a} sayings filled', { c: totals.right, a: totals.played }),
+      note: summary(cfg),
+      ring: { value: totals.played ? totals.right / totals.played : 0, label: t('swRecapRing', 'Filled') }
+    };
+    if (scorers.length === 1) {
+      var best = bests[scorers[0].id] || 0;
+      if (best > 1) s.stats = [{ icon: 'flame', label: t('gsStatStreak', 'Best streak'), value: String(best) }];
+    } else {
+      s.lines = {};
+      scorers.forEach(function (e) {
+        var st = stats[e.id] || { right: 0, played: 0 };
+        var bits = [t('qmRightOf', '{c}/{a} right', { c: st.right, a: st.played })];
+        if ((bests[e.id] || 0) > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: bests[e.id] }));
+        s.lines[e.id] = bits.join(' · ');
+      });
+    }
+    // Every saying of the round, the missed ones first, with what it means.
+    var order = played.filter(function (p) { return !p.ok; }).concat(played.filter(function (p) { return p.ok; }));
+    if (order.length) {
+      s.panel = {
+        title: t('swRemember', 'Sayings to remember'),
+        draw: function (body) {
+          var learn = FF.ui.el('ul', { class: 'end-sayings' });
+          order.forEach(function (p) {
+            var li = FF.ui.el('li', { class: p.ok ? 'is-ok' : 'is-miss' });
+            li.appendChild(FF.ui.el('p', { class: 'end-sayings__text' }, p.round.text));
+            li.appendChild(FF.ui.el('p', { class: 'end-sayings__mean' }, p.round.meaning));
+            learn.appendChild(li);
+          });
+          body.appendChild(learn);
+        }
+      };
+    }
+    return s;
+  }
+
+  /* The same for an online match: this phone's game only. Ranks and points come from the room. */
+  function roomSummary(rows, total, myUid, who) {
+    var top = rows[0];
+    var meWon = !!top && top.uid === myUid && !(rows[1] && rows[1].place === 1);
+    var s = {
+      headline: meWon ? t('swYouWin', 'You win the saying race!')
+        : top ? t('swWinner', '{name} wins the saying race!', { name: who(top.uid).name }) : t('gsOver', 'Game over'),
+      lines: {}
+    };
+    rows.forEach(function (r) {
+      var bits = [t('qmRightOf', '{c}/{a} right', { c: r.right || 0, a: total })];
+      if (r.best > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: r.best }));
+      s.lines[r.uid] = bits.join(' · ');
+    });
+    return s;
+  }
 
   /* Small drawings for the pack tiles (currentColor). */
   var GLYPHS = {
@@ -305,7 +361,6 @@ window.FF = window.FF || {};
 
   function setupScreen(api, players, onGo) {
     api.shell.hideTimer();
-    if (FF.GameLength && FF.GameLength.pause) FF.GameLength.pause();
     var saved = R.sanitize(store().get(SETUP_KEY, null) || R.STANDARD);
     var on = {};
     if (saved.packs !== 'mixed') saved.packs.forEach(function (p) { on[p] = true; });
@@ -412,7 +467,6 @@ window.FF = window.FF || {};
       var cfg = current();
       try { store().set(SETUP_KEY, cfg); } catch (e) { /* storage full */ }
       api.audio.play('roundStart');
-      if (FF.GameLength && FF.GameLength.resume) FF.GameLength.resume();
       onGo(cfg);
     });
     foot.appendChild(go);
@@ -552,7 +606,7 @@ window.FF = window.FF || {};
 
     function next() {
       round++;
-      if (round >= rounds) { recap(); return; }
+      if (round >= rounds) { finishRun(); return; }
       render();
     }
 
@@ -656,72 +710,20 @@ window.FF = window.FF || {};
       }
     }
 
-    function recap() {
+    function finishRun() {
       api.shell.hideTimer();
       api.shell.setOnTick(null);
-      FF.ui.clear(cardHost);
-      FF.ui.clear(f.panel);
-      FF.ui.clear(f.chips);
-      ring.el.style.display = 'none';
-      f.root.classList.add('is-recap');
-      var box = FF.ui.div('sw-recap');
-      var pct = totals.played ? Math.round(totals.right / totals.played * 100) : 0;
-      var ringEl = FF.ui.div('sw-recap__ring');
-      ringEl.style.setProperty('--p', String(pct));
-      ringEl.appendChild(FF.ui.span('', pct + '%'));
-      box.appendChild(ringEl);
-      box.appendChild(FF.ui.el('h2', { class: 'sw-h sw-h--xl' }, t('swRecapTitle', '{c} of {a} sayings filled', { c: totals.right, a: totals.played })));
-      box.appendChild(FF.ui.el('p', { class: 'sw-note' }, summary(cfg)));
-      var people = FF.ui.el('ol', { class: 'sw-board sw-board--big' });
-      scorers.slice().sort(function (a, b) { return (api.scoring.get(b.id) || 0) - (api.scoring.get(a.id) || 0); }).forEach(function (e, i) {
-        var s = stats[e.id];
-        var li = FF.ui.el('li', { class: 'sw-row' + (i === 0 ? ' is-top' : '') });
-        li.appendChild(FF.ui.span('sw-row__place', String(i + 1)));
-        var ava = FF.ui.span('sw-row__ava');
-        if (FF.Players && FF.Players.avatarEl) ava.appendChild(FF.Players.avatarEl(e, ''));
-        li.appendChild(ava);
-        var who = FF.ui.span('sw-row__name');
-        who.appendChild(FF.ui.span('', e.name || t('playerLabel', 'Player')));
-        var bits = [t('qmRightOf', '{c}/{a} right', { c: s.right, a: s.played })];
-        if ((turn.best[e.id] || 0) > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: turn.best[e.id] }));
-        who.appendChild(FF.ui.span('sw-row__meta', bits.join(' · ')));
-        li.appendChild(who);
-        li.appendChild(FF.ui.span('sw-row__pts', FF.util.formatNumber(api.scoring.get(e.id) || 0)));
-        people.appendChild(li);
-      });
-      box.appendChild(people);
-      // Every saying of the round, the missed ones first, with what it means.
-      var order = played.filter(function (p) { return !p.ok; }).concat(played.filter(function (p) { return p.ok; }));
-      if (order.length) {
-        box.appendChild(FF.ui.el('h3', { class: 'sw-h' }, t('swRemember', 'Sayings to remember')));
-        var learn = FF.ui.el('ul', { class: 'sw-learn' });
-        order.forEach(function (p) {
-          var li = FF.ui.el('li', { class: p.ok ? 'is-ok' : 'is-miss' });
-          li.appendChild(FF.ui.el('p', { class: 'sw-learn__text' }, p.round.text));
-          li.appendChild(FF.ui.el('p', { class: 'sw-learn__mean' }, p.round.meaning));
-          learn.appendChild(li);
-        });
-        box.appendChild(learn);
-      }
-      var go = FF.ui.el('button', { type: 'button', class: 'sw-btn sw-btn--go sw-btn--big' });
-      go.appendChild(FF.Icons.icon('trophy'));
-      go.appendChild(FF.ui.span('', t('seeResults', 'See results')));
-      go.addEventListener('click', end);
-      box.appendChild(go);
-      f.panel.appendChild(box);
-      api.audio.play('winner');
-      if (pct >= 80 && animationsOn() && FF.Confetti) FF.Confetti.burst(90);
-      if (FF.Nav && FF.Nav.focusFirst) FF.Nav.focusFirst(box);
-    }
-
-    function end() {
       var res = api.scoring.results ? api.scoring.results() : null;
       var best = 0, fastest = null;
       Object.keys(stats).forEach(function (id) {
         best = Math.max(best, turn.best[id] || 0);
         if (stats[id].fastest != null && (fastest == null || stats[id].fastest < fastest)) fastest = stats[id].fastest / 1000;
       });
-      api.end({ results: (res && res.results) || [], winnerId: res ? res.winnerId : null, bestStreak: best, fastest: fastest, quizCorrect: totals.right, quizAnswered: totals.played });
+      api.end({
+        results: (res && res.results) || [], winnerId: res ? res.winnerId : null,
+        bestStreak: best, fastest: fastest, quizCorrect: totals.right, quizAnswered: totals.played,
+        summary: endSummary(cfg, totals, scorers, stats, turn.best, played)
+      });
     }
 
     next();
@@ -747,7 +749,7 @@ window.FF = window.FF || {};
     api.shell.hideTimer();
     if (FF.Race && FF.Race.begin) FF.Race.begin(api.def.id, { rounds: 1, mode: 'parallel' });
     var client = FF.SayWhatClient.create({ room: room, onChange: schedule });
-    var ended = false, pending = null, nudged = {}, autoScores = null;
+    var ended = false, pending = null, nudged = {};
     var shownRound = null, board = null, card = null, cardRound = null, sentText = null, revealShown = null, finishedShown = false, opened = null;
     var lastScores = {};
     var ring = timerRing();
@@ -775,13 +777,12 @@ window.FF = window.FF || {};
       ended = true;
       clearInterval(ticker);
       if (pending) clearTimeout(pending);
-      if (autoScores) clearTimeout(autoScores);
       if (board) board.destroy();
       client.stop();
       if (FF.Race && FF.Race.end) { try { FF.Race.end(); } catch (e) { /* not running */ } }
     }
     /* Off the page (the player left, or another game took the screen): end nothing but this screen. */
-    function finish() { if (ended) return; var here = f.root.isConnected; cleanup(); if (here) api.end({}); }
+    function finish(summary) { if (ended) return; var here = f.root.isConnected; cleanup(); if (here) api.end(summary ? { summary: summary } : {}); }
     function maybeNudge(key, due) {
       if (nudged[key] || !due) return;
       if (client.serverNow() - due < NUDGE_MS) return;
@@ -975,62 +976,7 @@ window.FF = window.FF || {};
 
     function showEnd(sw, v) {
       finishedShown = true;
-      if (board) board.destroy();
-      board = null;
-      ring.idle();
-      ring.el.style.display = 'none';
-      FF.ui.clear(cardHost);
-      FF.ui.clear(f.panel);
-      f.root.classList.add('is-recap');
-      var rows = (sw.result && sw.result.rows) || [];
-      var box = FF.ui.div('sw-recap sw-recap--room');
-      var top = rows[0];
-      var meWon = top && top.uid === v.uid && !(rows[1] && rows[1].place === 1);
-      box.appendChild(FF.ui.el('h2', { class: 'sw-h sw-h--xl' }, meWon ? t('swYouWin', 'You win the saying race!')
-        : top ? t('swWinner', '{name} wins the saying race!', { name: who(top.uid).name }) : t('gsOver', 'Game over')));
-      var podium = FF.ui.div('sw-podium');
-      [1, 0, 2].forEach(function (i) {
-        var r = rows[i];
-        if (!r) return;
-        var col = FF.ui.div('sw-podium__col sw-podium__col--' + (i + 1));
-        var ava = FF.ui.span('sw-podium__ava');
-        if (FF.Players && FF.Players.avatarEl) ava.appendChild(FF.Players.avatarEl(who(r.uid), ''));
-        col.appendChild(ava);
-        col.appendChild(FF.ui.span('sw-podium__name', who(r.uid).name));
-        col.appendChild(FF.ui.span('sw-podium__pts', FF.util.formatNumber(r.points || 0)));
-        var step = FF.ui.div('sw-podium__step');
-        step.appendChild(FF.ui.span('', String(r.place || i + 1)));
-        col.appendChild(step);
-        podium.appendChild(col);
-      });
-      box.appendChild(podium);
-      var list = FF.ui.el('ol', { class: 'sw-board sw-board--big' });
-      rows.forEach(function (r) {
-        var li = FF.ui.el('li', { class: 'sw-row' + (r.uid === v.uid ? ' is-me' : '') + (r.place === 1 ? ' is-top' : '') });
-        li.appendChild(FF.ui.span('sw-row__place', String(r.place)));
-        var ava = FF.ui.span('sw-row__ava');
-        if (FF.Players && FF.Players.avatarEl) ava.appendChild(FF.Players.avatarEl(who(r.uid), ''));
-        li.appendChild(ava);
-        var nm = FF.ui.span('sw-row__name');
-        nm.appendChild(FF.ui.span('', who(r.uid).name));
-        var bits = [t('qmRightOf', '{c}/{a} right', { c: r.right || 0, a: sw.total })];
-        if (r.best > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: r.best }));
-        nm.appendChild(FF.ui.span('sw-row__meta', bits.join(' · ')));
-        li.appendChild(nm);
-        li.appendChild(FF.ui.span('sw-row__pts', FF.util.formatNumber(r.points || 0)));
-        list.appendChild(li);
-      });
-      box.appendChild(list);
-      var go = FF.ui.el('button', { type: 'button', class: 'sw-btn sw-btn--go sw-btn--big' });
-      go.appendChild(FF.Icons.icon('trophy'));
-      go.appendChild(FF.ui.span('', t('srtSeeScores', 'See scores')));
-      go.addEventListener('click', function () { api.audio.play('click'); finish(); });
-      box.appendChild(go);
-      f.panel.appendChild(box);
-      api.audio.play(meWon ? 'winner' : 'roundEnd');
-      if (meWon && animationsOn() && FF.Confetti) FF.Confetti.burst(100);
-      if (FF.Nav && FF.Nav.focusFirst) FF.Nav.focusFirst(box);
-      if (!autoScores) autoScores = setTimeout(finish, AUTO_SCORES_MS);
+      finish(roomSummary((sw.result && sw.result.rows) || [], sw.total, v.uid, who));
     }
 
     render();
@@ -1104,6 +1050,7 @@ window.FF = window.FF || {};
       'Pick Everyday, African proverbs, Bible or Kids sayings, and a Speech bubble or Chalkboard look.'
     ],
     room: ROOM,
+    setup: true,
     start: function (api) {
       var room = FF.Room && FF.Room.current();
       if (racingRoom(api) && room) { online(api, room); return; }
@@ -1112,18 +1059,22 @@ window.FF = window.FF || {};
       var playMode = playModeOf(api.config);
       if (api.config.daily || api.config.challenge) { play(api, R.STANDARD, seed, 'solo'); return; }
       var players = playMode === 'turn' ? scorerList(api.config).length : 1;
-      setupScreen(api, players, function (cfg) {
-        if (!stillShown(api)) return;
-        if (!R.isStandard(cfg)) api.config.customRules = true;
-        play(api, cfg, seed, playMode);
+      FF.GameUI.setupOrReplay(api, {
+        key: SETUP_KEY, sanitize: R.sanitize,
+        show: function (go) { setupScreen(api, players, go); },
+        play: function (cfg) {
+          if (!stillShown(api)) return;
+          if (!R.isStandard(cfg)) api.config.customRules = true;
+          play(api, cfg, seed, playMode);
+        }
       });
     }
   });
 
   FF.SayWhatGame = {
     frame: frame, sayingCard: sayingCard, choiceBoard: choiceBoard, tilesBoard: tilesBoard, revealBar: revealBar,
-    timerRing: timerRing, flame: flame, chip: chip, summary: summary, packName: packName, levelName: levelName,
-    answerName: answerName, timeName: timeName, look: look, AUTO_SCORES_MS: AUTO_SCORES_MS, NUDGE_MS: NUDGE_MS,
+    timerRing: timerRing, flame: flame, chip: chip, summary: summary, endSummary: endSummary, roomSummary: roomSummary, packName: packName, levelName: levelName,
+    answerName: answerName, timeName: timeName, look: look, NUDGE_MS: NUDGE_MS,
     online: online, maskedCells: maskedCells, room: ROOM, dealFor: dealFor
   };
 })();
