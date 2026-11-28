@@ -383,7 +383,7 @@ test('wm endless: boards grow from 3 to 24, twists unlock with size, never three
 /* ---------- one end screen, one settings screen ---------- */
 
 function loadGame() {
-  const FF = loadFF(['js/core.js', 'js/i18n.js', 'js/gameLength.js'].concat(RULES.slice(1)));
+  const FF = loadFF(['js/core.js', 'js/i18n.js', 'js/gameUI.js', 'js/gameLength.js'].concat(RULES.slice(1)));
   FF.__defs = [];
   FF.registerGame = function (def) { FF.__defs.push(def); };
   require('vm').runInContext(read('js/games/whatsMissing.js'), FF.__sandbox, { filename: 'whatsMissing.js' });

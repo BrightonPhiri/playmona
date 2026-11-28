@@ -72,3 +72,11 @@ test('gameLength: sanitize keeps a known length and a clock of 0 to 120 minutes'
   assertEqual(FF.GameLength.sanitize({ clock: 99999 }).clock, 7200);
   assertEqual(FF.GameLength.sanitize({ clock: 'abc' }).clock, 0);
 });
+
+test('gameLength: sanitizeSetup adds a safe length and clock to the game rules, leaving the rules alone', function () {
+  const FF = load();
+  const rules = function (s) { return { level: (s && s.level) || 'normal' }; };
+  assertEqual(FF.GameLength.sanitizeSetup(rules, { level: 'hard', length: 'long', clock: 600 }), { level: 'hard', length: 'long', clock: 600 });
+  assertEqual(FF.GameLength.sanitizeSetup(rules, { length: 'huge', clock: -1 }), { level: 'normal', length: 'normal', clock: 0 });
+  assertEqual(FF.GameLength.sanitizeSetup(rules), { level: 'normal', length: 'normal', clock: 0 });
+});

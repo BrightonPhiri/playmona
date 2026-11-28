@@ -233,6 +233,41 @@ window.FF = window.FF || {};
       opts.show(opts.play);
     },
 
+    /* "5/8 right · best streak 3 · fastest 1.9s": a player's quiz result on one line (fastest in ms, optional). */
+    rightLine: function (right, played, best, fastest) {
+      var t = FF.t;
+      var bits = [t('qmRightOf', '{c}/{a} right', { c: right, a: played })];
+      if (best > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: best }));
+      if (fastest != null) bits.push(t('qmFastest', 'fastest {s}s', { s: (fastest / 1000).toFixed(1) }));
+      return bits.join(' · ');
+    },
+
+    /* An online match's rows (uid, right, best) as end-screen lines keyed by uid. */
+    roomLines: function (rows, total) {
+      var lines = {};
+      rows.forEach(function (r) { lines[r.uid] = FF.GameUI.rightLine(r.right || 0, total, r.best); });
+      return lines;
+    },
+
+    /* The player part of a quiz-style summary. One player: stat tiles (best streak, fastest).
+       Several: a line each, keyed by player id. stats[id] = { right, played, best, fastest (ms) }. */
+    quizPlayerParts: function (scorers, stats) {
+      var t = FF.t;
+      if (scorers.length === 1) {
+        var mine = stats[scorers[0].id] || {};
+        var list = [];
+        if (mine.best > 1) list.push({ icon: 'flame', label: t('gsStatStreak', 'Best streak'), value: String(mine.best) });
+        if (mine.fastest != null) list.push({ icon: 'timer', label: t('gsStatFastest', 'Fastest'), value: t('gsSecondsShort', '{s} s', { s: (mine.fastest / 1000).toFixed(1) }) });
+        return list.length ? { stats: list } : {};
+      }
+      var lines = {};
+      scorers.forEach(function (e) {
+        var st = stats[e.id] || { right: 0, played: 0 };
+        lines[e.id] = FF.GameUI.rightLine(st.right, st.played, st.best, st.fastest);
+      });
+      return { lines: lines };
+    },
+
     action: function (label, onClick, opts) {
       opts = opts || {};
       return FF.UI.button(label, {

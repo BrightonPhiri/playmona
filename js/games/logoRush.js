@@ -93,13 +93,7 @@ window.FF = window.FF || {};
     return names.length > 2 ? t('lgoNCats', '{n} categories', { n: names.length }) : names.join(' & ');
   }
   /* The game's own setup: the rules plus how long it lasts (length and clock). Never part of the rules a room or a leaderboard checks. */
-  function sanitizeSetup(s) {
-    var c = R.sanitize(s);
-    var len = FF.GameLength.sanitize(s);
-    c.length = len.length;
-    c.clock = len.clock;
-    return c;
-  }
+  function sanitizeSetup(s) { return FF.GameLength.sanitizeSetup(R.sanitize, s); }
 
   /* What the end screen shows (FF.EndScreen) for a solo, turns or everyone-together game. Pure. */
   function endSummary(cfg, totals, scorers, stats, missed) {
@@ -108,22 +102,9 @@ window.FF = window.FF || {};
       note: summary(cfg),
       ring: { value: totals.played ? totals.right / totals.played : 0, label: t('lgoRecapRing', 'Named') }
     };
-    if (scorers.length === 1) {
-      var mine = stats[scorers[0].id] || {};
-      var list = [];
-      if (mine.best > 1) list.push({ icon: 'flame', label: t('gsStatStreak', 'Best streak'), value: String(mine.best) });
-      if (mine.fastest != null) list.push({ icon: 'timer', label: t('gsStatFastest', 'Fastest'), value: t('gsSecondsShort', '{s} s', { s: (mine.fastest / 1000).toFixed(1) }) });
-      if (list.length) s.stats = list;
-    } else {
-      s.lines = {};
-      scorers.forEach(function (e) {
-        var st = stats[e.id] || { right: 0, played: 0 };
-        var bits = [t('qmRightOf', '{c}/{a} right', { c: st.right, a: st.played })];
-        if (st.best > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: st.best }));
-        if (st.fastest != null) bits.push(t('qmFastest', 'fastest {s}s', { s: (st.fastest / 1000).toFixed(1) }));
-        s.lines[e.id] = bits.join(' · ');
-      });
-    }
+    var parts = FF.GameUI.quizPlayerParts(scorers, stats);
+    if (parts.stats) s.stats = parts.stats;
+    if (parts.lines) s.lines = parts.lines;
     if (missed && missed.length) {
       s.panel = {
         title: t('lgoToLearn', 'Logos to learn'),
@@ -148,14 +129,9 @@ window.FF = window.FF || {};
     var top = rows[0];
     var meWon = !!top && top.uid === myUid && !(rows[1] && rows[1].place === 1);
     var s = {
-      headline: meWon ? t('lgoYouWin', 'You win the logo race!') : top ? t('lgoWinner', '{name} wins the logo race!', { name: who(top.uid).name }) : t('gsOver', 'Game over'),
-      lines: {}
+      headline: meWon ? t('lgoYouWin', 'You win the logo race!') : top ? t('lgoWinner', '{name} wins the logo race!', { name: who(top.uid).name }) : t('gsOver', 'Game over')
     };
-    rows.forEach(function (r) {
-      var bits = [t('qmRightOf', '{c}/{a} right', { c: r.right || 0, a: total })];
-      if (r.best > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: r.best }));
-      s.lines[r.uid] = bits.join(' · ');
-    });
+    s.lines = FF.GameUI.roomLines(rows, total);
     return s;
   }
 

@@ -33,3 +33,28 @@ test('util: secondsOr keeps a whole number of seconds from 0 to 600, else the fa
     FF.util.secondsOr('x', 20), FF.util.secondsOr(undefined, 20), FF.util.secondsOr(9999, 20)], [0, 15, 13, 20, 20, 20, 600]);
   assertEqual(FF.util.DEFAULT_TIMER, 20);
 });
+
+test('gameUI: rightLine reads "n/m right", then best streak and fastest when they are worth saying', function () {
+  const FF = boot();
+  assertEqual(FF.GameUI.rightLine(5, 5, 3, 1900), '5/5 right · best streak 3 · fastest 1.9s');
+  assertEqual(FF.GameUI.rightLine(2, 5, 1, null), '2/5 right');
+  assertEqual(FF.GameUI.rightLine(0, 0), '0/0 right');
+});
+
+test('gameUI: roomLines keys each room row by uid and clamps missing counts to zero', function () {
+  const FF = boot();
+  const lines = FF.GameUI.roomLines([{ uid: 'a', right: 8, best: 5 }, { uid: 'b', best: 1 }], 10);
+  assertEqual(lines, { a: '8/10 right · best streak 5', b: '0/10 right' });
+});
+
+test('gameUI: quizPlayerParts gives one player stat tiles and several players a line each', function () {
+  const FF = boot();
+  const st = { a: { right: 5, played: 5, best: 3, fastest: 1900 }, b: { right: 2, played: 5, best: 1, fastest: null } };
+  const solo = FF.GameUI.quizPlayerParts([{ id: 'a' }], st);
+  assertEqual(solo.stats.map(function (x) { return x.label + '=' + x.value; }), ['Best streak=3', 'Fastest=1.9 s']);
+  assertEqual(solo.lines, undefined);
+  assertEqual(FF.GameUI.quizPlayerParts([{ id: 'b' }], st).stats, undefined);
+  const two = FF.GameUI.quizPlayerParts([{ id: 'a' }, { id: 'b' }], st);
+  assertEqual(two.lines, { a: '5/5 right · best streak 3 · fastest 1.9s', b: '2/5 right' });
+  assertEqual(two.stats, undefined);
+});

@@ -396,7 +396,7 @@ test('sw online: a screen taken off the page cleans itself up, so it can never e
 function loadGame() {
   const fs = require('fs');
   const path = require('path');
-  const FF = loadFF(['js/core.js', 'js/i18n.js'].concat(RULES.slice(1)));
+  const FF = loadFF(['js/core.js', 'js/i18n.js', 'js/gameUI.js'].concat(RULES.slice(1)));
   FF.__defs = [];
   FF.registerGame = function (def) { FF.__defs.push(def); };
   require('vm').runInContext(fs.readFileSync(path.join(__dirname, '../../js/games/sayWhat.js'), 'utf8'), FF.__sandbox, { filename: 'sayWhat.js' });

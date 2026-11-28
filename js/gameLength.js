@@ -143,6 +143,15 @@ window.FF = window.FF || {};
       };
     },
 
+    /* A game's own setup: its rules (rules(s), the game's sanitize) plus a safe { length, clock }. */
+    sanitizeSetup: function (rules, s) {
+      var c = rules(s);
+      var len = this.sanitize(s);
+      c.length = len.length;
+      c.clock = len.clock;
+      return c;
+    },
+
     /* Start the clock for the game GameFlow just opened. */
     start: function (cur) {
       this.stop();

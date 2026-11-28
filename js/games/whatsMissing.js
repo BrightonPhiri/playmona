@@ -515,10 +515,7 @@ window.FF = window.FF || {};
   /* The game's own setup: the rules plus how long it lasts (length and clock) and the answer time
      (timer, seconds, 0 = no countdown). Never part of the rules a room or a leaderboard checks. */
   function sanitizeSetup(s) {
-    var c = R.sanitize(s);
-    var len = FF.GameLength.sanitize(s);
-    c.length = len.length;
-    c.clock = len.clock;
+    var c = FF.GameLength.sanitizeSetup(R.sanitize, s);
     c.timer = FF.util.secondsOr(s && s.timer, FF.util.DEFAULT_TIMER);
     return c;
   }
@@ -584,14 +581,9 @@ window.FF = window.FF || {};
     var s = {
       headline: meWon ? t('wmYouWin', 'You spotted the most!')
         : top ? t('wmWinner', '{name} spotted the most!', { name: who(top.uid).name }) : t('gsOver', 'Game over'),
-      note: summary(settings),
-      lines: {}
+      note: summary(settings)
     };
-    rows.forEach(function (r) {
-      var bits = [t('qmRightOf', '{c}/{a} right', { c: r.right || 0, a: total })];
-      if (r.best > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: r.best }));
-      s.lines[r.uid] = bits.join(' · ');
-    });
+    s.lines = FF.GameUI.roomLines(rows, total);
     return s;
   }
 

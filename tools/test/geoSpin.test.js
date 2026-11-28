@@ -430,7 +430,7 @@ test('geospin referee: multiple choice publishes the answers, not the name to sp
 function loadGame() {
   const fs = require('fs');
   const path = require('path');
-  const FF = loadFF(['js/core.js', 'js/i18n.js', 'js/gameLength.js', 'js/answerMatch.js', 'js/data/worldFlags.js', 'js/data/countryAliases.js', 'js/geospin/places.js', 'js/geospin/rules.js']);
+  const FF = loadFF(['js/core.js', 'js/i18n.js', 'js/gameUI.js', 'js/gameLength.js', 'js/answerMatch.js', 'js/data/worldFlags.js', 'js/data/countryAliases.js', 'js/geospin/places.js', 'js/geospin/rules.js']);
   FF.__defs = [];
   FF.registerGame = function (def) { FF.__defs.push(def); };
   require('vm').runInContext(fs.readFileSync(path.join(__dirname, '../../js/games/geoSpin.js'), 'utf8'), FF.__sandbox, { filename: 'geoSpin.js' });

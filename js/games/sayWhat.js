@@ -75,9 +75,7 @@ window.FF = window.FF || {};
       s.lines = {};
       scorers.forEach(function (e) {
         var st = stats[e.id] || { right: 0, played: 0 };
-        var bits = [t('qmRightOf', '{c}/{a} right', { c: st.right, a: st.played })];
-        if ((bests[e.id] || 0) > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: bests[e.id] }));
-        s.lines[e.id] = bits.join(' · ');
+        s.lines[e.id] = FF.GameUI.rightLine(st.right, st.played, bests[e.id] || 0);
       });
     }
     // Every saying of the round, the missed ones first, with what it means.
@@ -106,14 +104,9 @@ window.FF = window.FF || {};
     var meWon = !!top && top.uid === myUid && !(rows[1] && rows[1].place === 1);
     var s = {
       headline: meWon ? t('swYouWin', 'You win the saying race!')
-        : top ? t('swWinner', '{name} wins the saying race!', { name: who(top.uid).name }) : t('gsOver', 'Game over'),
-      lines: {}
+        : top ? t('swWinner', '{name} wins the saying race!', { name: who(top.uid).name }) : t('gsOver', 'Game over')
     };
-    rows.forEach(function (r) {
-      var bits = [t('qmRightOf', '{c}/{a} right', { c: r.right || 0, a: total })];
-      if (r.best > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: r.best }));
-      s.lines[r.uid] = bits.join(' · ');
-    });
+    s.lines = FF.GameUI.roomLines(rows, total);
     return s;
   }
 

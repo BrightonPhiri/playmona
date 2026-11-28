@@ -402,7 +402,7 @@ test('logoRush screen: category buttons only show groups with enough logos, and 
 function loadGame() {
   const fs = require('fs');
   const path = require('path');
-  const FF = loadFF(['js/core.js', 'js/i18n.js', 'js/gameLength.js'].concat(RULES.slice(1)));
+  const FF = loadFF(['js/core.js', 'js/i18n.js', 'js/gameUI.js', 'js/gameLength.js'].concat(RULES.slice(1)));
   FF.__defs = [];
   FF.registerGame = function (def) { FF.__defs.push(def); };
   require('vm').runInContext(fs.readFileSync(path.join(__dirname, '../../js/games/logoRush.js'), 'utf8'), FF.__sandbox, { filename: 'logoRush.js' });
