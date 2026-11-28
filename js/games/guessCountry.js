@@ -280,9 +280,6 @@ window.FF = window.FF || {};
     return bits.join(' · ');
   }
 
-  /* The flags setup: the rules plus how long it lasts (length and clock). Never part of whether a run is standard. */
-  function sanitizeSetup(s) { return FF.GameLength.sanitizeSetup(sanitize, s); }
-
   /* What the end screen shows (FF.EndScreen). Pure. totals: { c, a, regions: { id: { c, a } } };
      stats[id] = { right, played, best, fastest (ms) }; missed: the flags to learn. */
   function endSummary(cfg, totals, scorers, stats, missed) {
@@ -483,9 +480,9 @@ window.FF = window.FF || {};
     var root = api.shell.root;
     api.shell.hideTimer();
     FF.ui.clear(root);
+    if (FF.GameLength && FF.GameLength.pause) FF.GameLength.pause();
     var countries = data().countries;
-    var gs = sanitizeSetup(store().get(SETUP_KEY, null) || STANDARD);
-    var lengthChoice = { length: gs.length, clock: gs.clock };
+    var gs = sanitize(store().get(SETUP_KEY, null) || STANDARD);
     var chosen = setOf(gs.regions);
     var level = gs.level;
     var time = gs.time;
@@ -518,9 +515,6 @@ window.FF = window.FF || {};
       onChange: function (v) { look = v; try { store().set(LOOK_KEY, v); } catch (e) { /* storage full */ } }
     })));
     stage.appendChild(rows);
-
-    stage.appendChild(FF.ui.el('h3', { class: 'bq-setup__h' }, t('gameLength', 'Game length')));
-    stage.appendChild(FF.GameLength.picker(lengthChoice));
 
     stage.appendChild(FF.ui.el('h3', { class: 'bq-setup__h' }, t('gcRegions', 'Regions')));
     var everything = FF.ui.el('button', { type: 'button', class: 'qm-every' });
@@ -565,7 +559,7 @@ window.FF = window.FF || {};
       class: 'btn-lg btn-ghost', icon: 'restart',
       onClick: function () {
         api.audio.play('click');
-        try { store().set(SETUP_KEY, sanitizeSetup(STANDARD)); } catch (e) { /* storage full */ }
+        try { store().set(SETUP_KEY, sanitize(STANDARD)); } catch (e) { /* storage full */ }
         setupScreen(api, onGo, opts);
       }
     }));
@@ -574,6 +568,7 @@ window.FF = window.FF || {};
       if (pool(countries, cfg).length < MIN_POOL) return;
       api.audio.play('roundStart');
       try { store().set(SETUP_KEY, cfg); } catch (e) { /* storage full */ }
+      if (FF.GameLength && FF.GameLength.resume) FF.GameLength.resume();
       onGo(cfg);
     }, { icon: 'play' });
     actions.appendChild(startBtn);
@@ -582,7 +577,7 @@ window.FF = window.FF || {};
     root.appendChild(stage);
 
     function current() {
-      return sanitizeSetup({ regions: Object.keys(chosen), level: level, time: time, flash: flash, length: lengthChoice.length, clock: lengthChoice.clock });
+      return sanitize({ regions: Object.keys(chosen), level: level, time: time, flash: flash });
     }
 
     function sync() {
@@ -889,7 +884,7 @@ window.FF = window.FF || {};
     aliasesOf: aliasesOf, layout: layout, spelled: spelled, targetName: targetName, tileSet: tileSet, relatedNames: relatedNames, MIN_POOL: MIN_POOL, FLASH_BONUS: FLASH_BONUS, STREAK_BONUS: STREAK_BONUS,
     sanitize: sanitize, isStandard: isStandard, pool: pool, rng: rng, decoys: decoys, alikeOf: alikeOf,
     prepare: prepare, deal: deal, points: points, roomPoints: roomPoints, summary: summary,
-    sanitizeSetup: sanitizeSetup, endSummary: endSummary
+    endSummary: endSummary
   };
 
   /* Flags in Guess It!: a room or a seeded run plays the standard flags; otherwise
@@ -902,11 +897,10 @@ window.FF = window.FF || {};
     var seed = !racingNow() && opts && opts.seed != null ? opts.seed : Math.floor(rand0() * 4294967296);
     if (racingNow() || api.config.daily || api.config.challenge) { play(api, STANDARD, seed); return; }
     FF.GameUI.setupOrReplay(api, {
-      key: SETUP_KEY, sanitize: sanitizeSetup,
+      key: SETUP_KEY, sanitize: sanitize,
       show: function (go) { setupScreen(api, go, opts); },
       play: function (cfg) {
         if (!stillShown(api)) return;
-        FF.GameLength.apply(api, cfg);
         if (!isStandard(cfg)) api.config.customRules = true;
         play(api, cfg, seed);
       }

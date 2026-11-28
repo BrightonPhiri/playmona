@@ -196,15 +196,16 @@ test('guessCountry: endSummary carries what the old results screen showed', func
   assertEqual(one.panel.title, 'Flags to learn', 'one region is not a breakdown');
 });
 
-test('guessCountry: replay plays the saved setup, with the length in it', function () {
+test('guessCountry: replay plays the saved flags setup; the length stays on the game page', function () {
   const F = loadGame();
   const GC = F.GuessCountry;
-  const c = GC.sanitizeSetup({ level: 'hard', time: 5, length: 'long', clock: 600 });
-  assertEqual([c.level, c.time, c.length, c.clock], ['hard', 5, 'long', 600]);
-  assertEqual(GC.sanitizeSetup({ length: 'nope', clock: -4 }).length, 'normal');
-  assert(GC.isStandard(GC.sanitizeSetup({ length: 'long', clock: 300 })), 'the length never makes a run unranked');
+  const c = GC.sanitize({ level: 'hard', time: 5, length: 'long', clock: 600 });
+  assertEqual([c.level, c.time, c.length, c.clock], ['hard', 5, undefined, undefined]);
+  assert(GC.isStandard({ length: 'long', clock: 300 }), 'the length never makes a run unranked');
+  assertEqual(GC.isStandard({ flash: true }), false, 'Flash is off-standard');
+  assertEqual(GC.isStandard({ level: 'expert' }), false, 'Expert is off-standard');
   let seen = null;
   F.GameUI = Object.assign({}, F.GameUI || {}, { setupOrReplay: function (a, o) { seen = o; } });
   GC.startFlags({ config: { replay: true }, shell: {}, def: { id: 'guessIt' } }, {});
-  assertEqual([seen && seen.key, seen && seen.sanitize === GC.sanitizeSetup], ['guessCountry:setup', true]);
+  assertEqual([seen && seen.key, seen && seen.sanitize === GC.sanitize], ['guessCountry:setup', true]);
 });
