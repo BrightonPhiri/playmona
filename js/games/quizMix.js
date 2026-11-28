@@ -2,8 +2,8 @@
    PLAYMONA — quizMix.js
    Quiz Mix: multiple-choice and true-or-false questions from
    15 topics. Pick topics (or play everything), use a 50:50 once
-   per game, catch the bonus rounds, and see a recap of
-   how everyone did by topic.
+   per game, catch the bonus rounds, and see how
+   everyone did by topic on the shared end screen.
 
    Questions: the hand-written set in js/data/quiz.js (with
    explanations, plus Africa and Zimbabwe) and the big bank in
@@ -332,6 +332,64 @@ window.FF = window.FF || {};
 
   /* ---------- The quiz ---------- */
 
+  function topicName(id) { return t('qmTopic_' + id, (TOPIC[id] || TOPIC.general).name); }
+
+  function bestTopic(topics) {
+    var best = null, score = -1;
+    Object.keys(topics || {}).forEach(function (id) {
+      var x = topics[id];
+      var s = x.a >= 2 ? x.c / x.a + x.a / 100 : -1;
+      if (x.c && s > score) { score = s; best = id; }
+    });
+    return best;
+  }
+
+  /* What the end screen shows (FF.EndScreen). Pure. totals: { c, a, topics: { id: { c, a } } };
+     stats[id] = { right, played, best, fastest (ms), topics: { id: { c, a } } }. */
+  function endSummary(totals, scorers, stats) {
+    var s = {
+      headline: t('qmRecapTitle', '{c} of {a} right', { c: totals.c, a: totals.a }),
+      ring: { value: totals.a ? totals.c / totals.a : 0, label: t('qmRecapRing', 'Right') }
+    };
+    var parts = FF.GameUI.quizPlayerParts(scorers, stats);
+    if (parts.stats) s.stats = parts.stats;
+    if (parts.lines) s.lines = parts.lines;
+    // The old screen named each player's strongest topic: a line each for several, a tile for one.
+    if (scorers.length === 1) {
+      var own = bestTopic((stats[scorers[0].id] || {}).topics);
+      if (own) (s.stats = s.stats || []).push({ icon: 'lightbulb', label: t('qmStatBestTopic', 'Best topic'), value: topicName(own) });
+    } else {
+      scorers.forEach(function (e) {
+        var top = bestTopic((stats[e.id] || {}).topics);
+        if (top) s.lines[e.id] += ' · ' + t('qmStrongest', 'best at {topic}', { topic: topicName(top) });
+      });
+    }
+    var ids = Object.keys(totals.topics || {});
+    if (ids.length > 1) {
+      s.panel = {
+        title: t('qmByTopic', 'By topic'),
+        draw: function (body) {
+          var list = FF.ui.div('qm-bytopic');
+          ids.sort(function (a, b) { return totals.topics[b].a - totals.topics[a].a; }).forEach(function (id) {
+            var x = totals.topics[id];
+            var row = FF.ui.div('qm-bytopic__row');
+            row.appendChild(topicBadge(id));
+            var m = FF.GameUI.meter(x.a ? x.c / x.a : 0);
+            m.classList.add('qm-bytopic__meter');
+            m.setAttribute('aria-label', topicName(id));
+            row.appendChild(m);
+            row.appendChild(FF.ui.span('qm-bytopic__n', x.c + '/' + x.a));
+            list.appendChild(row);
+          });
+          body.appendChild(list);
+        }
+      };
+    }
+    return s;
+  }
+
+  FF.QuizMixGame = { endSummary: endSummary };
+
   function play(api, topics) {
     var config = api.config;
     var scorers = scorerList(config);
@@ -569,10 +627,16 @@ window.FF = window.FF || {};
       if (offSettle) offSettle();
       if (race) { race.end(); return end(); }
       api.shell.hideTimer();
-      recap();
+      var quiz = {};
+      scorers.forEach(function (e) {
+        var s = stats[e.id];
+        var rec = api.scoring.record(e.id) || {};
+        quiz[e.id] = { right: s.c, played: s.a, best: rec.bestStreak, fastest: s.fastest == null ? null : s.fastest * 1000, topics: s.topics };
+      });
+      end(endSummary(totals, scorers, quiz));
     }
 
-    function end() {
+    function end(summary) {
       var res = api.scoring.results();
       var ranked = (res && res.results) || [];
       var best = 0, fastest = null;
@@ -581,82 +645,13 @@ window.FF = window.FF || {};
         if (r.fastest != null && (fastest == null || r.fastest < fastest)) fastest = r.fastest;
       });
       var brainBox = Object.keys(stats).some(function (id) { return stats[id].c >= 10; });
-      api.audio.play('winner');
       api.end({
         results: ranked, winnerId: res ? res.winnerId : null,
         bestStreak: best, fastest: fastest,
         quizCorrect: totals.c, quizAnswered: totals.a,
-        achievements: brainBox ? ['brainBox'] : []
+        achievements: brainBox ? ['brainBox'] : [],
+        summary: summary
       });
-    }
-
-    // How everyone did, and which topics went well, before the results.
-    function recap() {
-      var root = api.shell.root;
-      FF.ui.clear(root);
-      var stage = FF.GameUI.stage({ className: 'qm-recap' });
-      stage.appendChild(FF.GameUI.kicker(t('qmRecapKicker', 'Quiz recap')));
-      var pct = totals.a ? Math.round(totals.c / totals.a * 100) : 0;
-      stage.appendChild(FF.GameUI.prompt(t('qmRecapTitle', '{c} of {a} right', { c: totals.c, a: totals.a }), 'xl'));
-      var ring = FF.ui.div('qm-ring');
-      ring.style.setProperty('--p', String(pct));
-      ring.appendChild(FF.ui.span('qm-ring__num', pct + '%'));
-      stage.insertBefore(ring, stage.firstChild);
-
-      var people = FF.ui.el('ul', { class: 'qm-people' });
-      scorers.slice().sort(function (a, b) {
-        return (api.scoring.get(b.id) || 0) - (api.scoring.get(a.id) || 0);
-      }).forEach(function (e) {
-        var s = stats[e.id];
-        var li = FF.ui.el('li', { class: 'qm-person' });
-        var ava = FF.ui.span('qm-person__ava');
-        ava.appendChild(FF.Players.avatarEl(e, ''));
-        li.appendChild(ava);
-        var who = FF.ui.div('qm-person__who');
-        who.appendChild(FF.ui.span('qm-person__name', e.name || t('playerLabel', 'Player')));
-        var rec = api.scoring.record(e.id) || {};
-        var bits = [t('qmRightOf', '{c}/{a} right', { c: s.c, a: s.a })];
-        if (rec.bestStreak > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: rec.bestStreak }));
-        if (s.fastest != null) bits.push(t('qmFastest', 'fastest {s}s', { s: s.fastest.toFixed(1) }));
-        var top = bestTopic(s.topics);
-        if (top) bits.push(t('qmStrongest', 'best at {topic}', { topic: t('qmTopic_' + top, TOPIC[top].name) }));
-        who.appendChild(FF.ui.span('qm-person__meta', bits.join(' · ')));
-        li.appendChild(who);
-        li.appendChild(FF.ui.span('qm-person__score', FF.util.formatNumber(api.scoring.get(e.id) || 0)));
-        people.appendChild(li);
-      });
-      stage.appendChild(people);
-
-      var ids = Object.keys(totals.topics);
-      if (ids.length > 1) {
-        stage.appendChild(FF.ui.el('h3', { class: 'qm-recap__h' }, t('qmByTopic', 'By topic')));
-        var list = FF.ui.div('qm-bytopic');
-        ids.sort(function (a, b) { return totals.topics[b].a - totals.topics[a].a; }).forEach(function (id) {
-          var x = totals.topics[id];
-          var row = FF.ui.div('qm-bytopic__row');
-          row.appendChild(topicBadge(id));
-          var m = FF.GameUI.meter(x.a ? x.c / x.a : 0);
-          m.classList.add('qm-bytopic__meter');
-          m.setAttribute('aria-label', t('qmTopic_' + id, TOPIC[id].name));
-          row.appendChild(m);
-          row.appendChild(FF.ui.span('qm-bytopic__n', x.c + '/' + x.a));
-          list.appendChild(row);
-        });
-        stage.appendChild(list);
-      }
-      stage.appendChild(FF.GameUI.action(t('seeResults', 'See results'), function () { end(); }, { icon: 'trophy' }));
-      root.appendChild(stage);
-      FF.Nav.focusFirst(stage);
-    }
-
-    function bestTopic(topics) {
-      var best = null, score = -1;
-      Object.keys(topics).forEach(function (id) {
-        var x = topics[id];
-        var s = x.a >= 2 ? x.c / x.a + x.a / 100 : -1;
-        if (x.c && s > score) { score = s; best = id; }
-      });
-      return best;
     }
 
     render();

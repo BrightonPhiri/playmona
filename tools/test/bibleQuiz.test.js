@@ -151,3 +151,56 @@ test('bible quiz: registered once, with the daily and challenge on standard rule
   const games = fs.readFileSync(path.join(ROOT, 'js/games/bibleGames.js'), 'utf8');
   assert(!/id: 'bibleQuiz'/.test(games), 'the old Bible Quiz is gone from bibleGames.js');
 });
+
+/* ---------- one end screen, one settings screen ---------- */
+
+function loadGame() {
+  const F = loadFF(['js/core.js', 'js/i18n.js', 'js/gameUI.js', 'js/gameLength.js', 'js/data/bibleQuiz.js']);
+  F.__defs = [];
+  F.registerGame = function (def) { F.__defs.push(def); };
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/games/bibleQuiz.js'), 'utf8'), F.__sandbox, { filename: 'bibleQuiz.js' });
+  return F;
+}
+
+test('bibleQuiz: endSummary carries what the old results screen showed', function () {
+  const F = loadGame();
+  const BQ = F.BibleQuiz;
+  const solo = [{ id: 'me', name: 'Ben' }];
+  const verse = ITEMS.filter(function (q) { return q.verse; })[0];
+  const totals = { c: 7, a: 10, topics: { creation: { c: 4, a: 5 }, women: { c: 3, a: 5 } } };
+  const st = { me: { right: 7, played: 10, best: 4, fastest: 2300 } };
+  const s = BQ.endSummary(BQ.STANDARD, totals, solo, st, [verse]);
+  assertEqual(s.headline, '7 of 10 right');
+  assertEqual(s.note, BQ.summary(BQ.STANDARD));
+  assertEqual(s.ring, { value: 0.7, label: 'Right' });
+  assertEqual(s.stats.map(function (x) { return x.label + '=' + x.value; }), ['Best streak=4', 'Fastest=2.3 s']);
+  assert(s.stats.length <= 3, 'a ring leaves room for three stats');
+  assertEqual([typeof s.panel.draw, s.panel.title], ['function', 'By topic and verses']);
+  assert(!s.lines, 'one player has no per-player lines');
+  const none = BQ.endSummary(BQ.STANDARD, { c: 0, a: 0, topics: {} }, solo, { me: { right: 0, played: 0, best: 0, fastest: null } }, []);
+  assertEqual(none.ring.value, 0);
+  assert(!none.panel && !none.stats, 'nothing to break down, nothing fast: nothing to add');
+  const two = BQ.endSummary(BQ.STANDARD, totals, [{ id: 'a', name: 'Amy' }, { id: 'b', name: 'Ben' }],
+    { a: { right: 5, played: 5, best: 3, fastest: 1900 }, b: { right: 2, played: 5, best: 1, fastest: null } }, []);
+  assertEqual(two.lines.a, '5/5 right · best streak 3 · fastest 1.9s');
+  assertEqual(two.lines.b, '2/5 right');
+  assertEqual(two.panel.title, 'By topic', 'two topics, no verses');
+  assertEqual(BQ.endSummary(BQ.STANDARD, { c: 5, a: 10, topics: { creation: { c: 5, a: 10 } } }, solo, st, [verse]).panel.title, 'Verses from this game', 'one topic is not a breakdown');
+});
+
+test('bibleQuiz: replay plays the saved setup, with the length and time in it', function () {
+  const F = loadGame();
+  const BQ = F.BibleQuiz;
+  const def = F.__defs[0];
+  assertEqual(def.setup, true);
+  const c = BQ.sanitizeSetup({ level: 'scholar', timer: 0, length: 'long', clock: 600 });
+  assertEqual([c.level, c.timer, c.length, c.clock], ['scholar', 0, 'long', 600]);
+  const d = BQ.sanitizeSetup({ length: 'nope', clock: -4, timer: 'x' });
+  assertEqual([d.length, d.clock, d.timer], ['normal', 0, 20]);
+  assert(BQ.isStandard(BQ.sanitizeSetup({ length: 'long', clock: 300 })), 'the length never makes a run unranked');
+  assertEqual(BQ.isStandard({ timer: 0 }), false, 'a different time per question is not the standard');
+  let seen = null;
+  F.GameUI = Object.assign({}, F.GameUI || {}, { setupOrReplay: function (a, o) { seen = o; } });
+  def.start({ config: { replay: true }, shell: {}, def: { id: 'bibleQuiz' } });
+  assertEqual([seen && seen.key, seen && seen.sanitize === BQ.sanitizeSetup], ['bibleQuiz:setup', true]);
+});

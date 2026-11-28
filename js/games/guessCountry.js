@@ -280,6 +280,59 @@ window.FF = window.FF || {};
     return bits.join(' · ');
   }
 
+  /* The flags setup: the rules plus how long it lasts (length and clock). Never part of whether a run is standard. */
+  function sanitizeSetup(s) { return FF.GameLength.sanitizeSetup(sanitize, s); }
+
+  /* What the end screen shows (FF.EndScreen). Pure. totals: { c, a, regions: { id: { c, a } } };
+     stats[id] = { right, played, best, fastest (ms) }; missed: the flags to learn. */
+  function endSummary(cfg, totals, scorers, stats, missed) {
+    var s = {
+      headline: t('gcRecapTitle', '{c} of {a} flags right', { c: totals.c, a: totals.a }),
+      note: summary(cfg),
+      ring: { value: totals.a ? totals.c / totals.a : 0, label: t('gcRecapRing', 'Right') }
+    };
+    var parts = FF.GameUI.quizPlayerParts(scorers, stats);
+    if (parts.stats) s.stats = parts.stats;
+    if (parts.lines) s.lines = parts.lines;
+    var ids = Object.keys(totals.regions || {});
+    var byRegion = ids.length > 1;
+    var learn = missed && missed.length;
+    if (byRegion || learn) {
+      s.panel = {
+        title: byRegion && learn ? t('gcPanelBoth', 'By region and flags to learn') : byRegion ? t('gcByRegion', 'By region') : t('gcToLearn', 'Flags to learn'),
+        draw: function (body) {
+          if (byRegion) {
+            var listBox = FF.ui.div('qm-bytopic');
+            ids.sort(function (a, b) { return totals.regions[b].a - totals.regions[a].a; }).forEach(function (id) {
+              var x = totals.regions[id];
+              var row = FF.ui.div('qm-bytopic__row');
+              row.appendChild(regionBadge(id));
+              var m = FF.GameUI.meter(x.a ? x.c / x.a : 0);
+              m.classList.add('qm-bytopic__meter');
+              m.setAttribute('aria-label', regionName(id));
+              row.appendChild(m);
+              row.appendChild(FF.ui.span('qm-bytopic__n', x.c + '/' + x.a));
+              listBox.appendChild(row);
+            });
+            body.appendChild(listBox);
+          }
+          if (learn) {
+            if (byRegion) body.appendChild(FF.ui.el('h3', { class: 'end-panel__h' }, t('gcToLearn', 'Flags to learn')));
+            var list = FF.ui.el('ul', { class: 'end-learn' });
+            missed.slice(0, 12).forEach(function (q) {
+              var li = FF.ui.el('li', {});
+              li.appendChild(FF.ui.el('img', { src: flagPath(q.code), alt: '' }));
+              li.appendChild(FF.ui.span('', q.name));
+              list.appendChild(li);
+            });
+            body.appendChild(list);
+          }
+        }
+      };
+    }
+    return s;
+  }
+
   /* ================= device helpers ================= */
 
   function rand0() { return FF._rand ? FF._rand() : Math.random(); }
@@ -430,9 +483,9 @@ window.FF = window.FF || {};
     var root = api.shell.root;
     api.shell.hideTimer();
     FF.ui.clear(root);
-    if (FF.GameLength && FF.GameLength.pause) FF.GameLength.pause();
     var countries = data().countries;
-    var gs = sanitize(store().get(SETUP_KEY, null) || STANDARD);
+    var gs = sanitizeSetup(store().get(SETUP_KEY, null) || STANDARD);
+    var lengthChoice = { length: gs.length, clock: gs.clock };
     var chosen = setOf(gs.regions);
     var level = gs.level;
     var time = gs.time;
@@ -465,6 +518,9 @@ window.FF = window.FF || {};
       onChange: function (v) { look = v; try { store().set(LOOK_KEY, v); } catch (e) { /* storage full */ } }
     })));
     stage.appendChild(rows);
+
+    stage.appendChild(FF.ui.el('h3', { class: 'bq-setup__h' }, t('gameLength', 'Game length')));
+    stage.appendChild(FF.GameLength.picker(lengthChoice));
 
     stage.appendChild(FF.ui.el('h3', { class: 'bq-setup__h' }, t('gcRegions', 'Regions')));
     var everything = FF.ui.el('button', { type: 'button', class: 'qm-every' });
@@ -509,7 +565,7 @@ window.FF = window.FF || {};
       class: 'btn-lg btn-ghost', icon: 'restart',
       onClick: function () {
         api.audio.play('click');
-        try { store().set(SETUP_KEY, sanitize(STANDARD)); } catch (e) { /* storage full */ }
+        try { store().set(SETUP_KEY, sanitizeSetup(STANDARD)); } catch (e) { /* storage full */ }
         setupScreen(api, onGo, opts);
       }
     }));
@@ -518,7 +574,6 @@ window.FF = window.FF || {};
       if (pool(countries, cfg).length < MIN_POOL) return;
       api.audio.play('roundStart');
       try { store().set(SETUP_KEY, cfg); } catch (e) { /* storage full */ }
-      if (FF.GameLength && FF.GameLength.resume) FF.GameLength.resume();
       onGo(cfg);
     }, { icon: 'play' });
     actions.appendChild(startBtn);
@@ -527,7 +582,7 @@ window.FF = window.FF || {};
     root.appendChild(stage);
 
     function current() {
-      return sanitize({ regions: Object.keys(chosen), level: level, time: time, flash: flash });
+      return sanitizeSetup({ regions: Object.keys(chosen), level: level, time: time, flash: flash, length: lengthChoice.length, clock: lengthChoice.clock });
     }
 
     function sync() {
@@ -586,7 +641,7 @@ window.FF = window.FF || {};
     var current = null;
     var stats = {};      // entityId -> { c, a, fastest }
     var totals = { c: 0, a: 0, regions: {} };
-    var missed = [];     // flags to learn, for the recap
+    var missed = [];     // flags to learn, for the end screen
     scorers.forEach(function (e) { stats[e.id] = { c: 0, a: 0, fastest: null }; });
 
     var race = racing ? FF.Race.forGame(api, {
@@ -797,10 +852,16 @@ window.FF = window.FF || {};
       if (offSettle) offSettle();
       api.shell.hideTimer();
       if (race) { race.end(); end(); return; }
-      recap();
+      var quiz = {};
+      scorers.forEach(function (e) {
+        var st = stats[e.id];
+        var rec = (api.scoring.record && api.scoring.record(e.id)) || {};
+        quiz[e.id] = { right: st.c, played: st.a, best: rec.bestStreak, fastest: st.fastest == null ? null : st.fastest * 1000 };
+      });
+      end(endSummary(cfg, totals, scorers, quiz, missed));
     }
 
-    function end() {
+    function end(summary) {
       var res = api.scoring.results ? api.scoring.results() : null;
       var ranked = (res && res.results) || [];
       var best = 0;
@@ -809,82 +870,12 @@ window.FF = window.FF || {};
         if (r.bestStreak > best) best = r.bestStreak;
         if (r.fastest != null && (fastest == null || r.fastest < fastest)) fastest = r.fastest;
       });
-      api.audio.play('winner');
       api.end({
         results: ranked, winnerId: res ? res.winnerId : null,
         bestStreak: best, fastest: fastest,
-        quizCorrect: totals.c, quizAnswered: totals.a
+        quizCorrect: totals.c, quizAnswered: totals.a,
+        summary: summary
       });
-    }
-
-    // How everyone did, by region, and the flags to learn, before the results.
-    function recap() {
-      var root = api.shell.root;
-      FF.ui.clear(root);
-      var stage = FF.GameUI.stage({ className: 'qm-recap gc-recap' });
-      var pct = totals.a ? Math.round(totals.c / totals.a * 100) : 0;
-      var ring = FF.ui.div('qm-ring');
-      ring.style.setProperty('--p', String(pct));
-      ring.appendChild(FF.ui.span('qm-ring__num', pct + '%'));
-      stage.appendChild(ring);
-      stage.appendChild(FF.GameUI.kicker(t('gcRecapKicker', 'Guess the Country recap')));
-      stage.appendChild(FF.GameUI.prompt(t('gcRecapTitle', '{c} of {a} flags right', { c: totals.c, a: totals.a }), 'xl'));
-      stage.appendChild(FF.ui.el('p', { class: 'qm-pick__summary' }, summary(cfg)));
-
-      var people = FF.ui.el('ul', { class: 'qm-people' });
-      scorers.slice().sort(function (a, b) {
-        return (api.scoring.get(b.id) || 0) - (api.scoring.get(a.id) || 0);
-      }).forEach(function (e) {
-        var s = stats[e.id];
-        var li = FF.ui.el('li', { class: 'qm-person' });
-        var ava = FF.ui.span('qm-person__ava');
-        ava.appendChild(FF.Players.avatarEl(e, ''));
-        li.appendChild(ava);
-        var who = FF.ui.div('qm-person__who');
-        who.appendChild(FF.ui.span('qm-person__name', e.name || t('playerLabel', 'Player')));
-        var rec = (api.scoring.record && api.scoring.record(e.id)) || {};
-        var bits = [t('qmRightOf', '{c}/{a} right', { c: s.c, a: s.a })];
-        if (rec.bestStreak > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: rec.bestStreak }));
-        if (s.fastest != null) bits.push(t('qmFastest', 'fastest {s}s', { s: s.fastest.toFixed(1) }));
-        who.appendChild(FF.ui.span('qm-person__meta', bits.join(' · ')));
-        li.appendChild(who);
-        li.appendChild(FF.ui.span('qm-person__score', FF.util.formatNumber(api.scoring.get(e.id) || 0)));
-        people.appendChild(li);
-      });
-      stage.appendChild(people);
-
-      var ids = Object.keys(totals.regions);
-      if (ids.length > 1) {
-        stage.appendChild(FF.ui.el('h3', { class: 'qm-recap__h' }, t('gcByRegion', 'By region')));
-        var listBox = FF.ui.div('qm-bytopic');
-        ids.sort(function (a, b) { return totals.regions[b].a - totals.regions[a].a; }).forEach(function (id) {
-          var x = totals.regions[id];
-          var row = FF.ui.div('qm-bytopic__row');
-          row.appendChild(regionBadge(id));
-          var m = FF.GameUI.meter(x.a ? x.c / x.a : 0);
-          m.classList.add('qm-bytopic__meter');
-          m.setAttribute('aria-label', regionName(id));
-          row.appendChild(m);
-          row.appendChild(FF.ui.span('qm-bytopic__n', x.c + '/' + x.a));
-          listBox.appendChild(row);
-        });
-        stage.appendChild(listBox);
-      }
-
-      if (missed.length) {
-        stage.appendChild(FF.ui.el('h3', { class: 'qm-recap__h' }, t('gcToLearn', 'Flags to learn')));
-        var learn = FF.ui.el('ul', { class: 'gc-learn' });
-        missed.slice(0, 12).forEach(function (q) {
-          var li = FF.ui.el('li', { class: 'gc-learn__item' });
-          li.appendChild(FF.ui.el('img', { class: 'gc-learn__flag', src: flagPath(q.code), alt: '' }));
-          li.appendChild(FF.ui.span('gc-learn__name', q.name));
-          learn.appendChild(li);
-        });
-        stage.appendChild(learn);
-      }
-      stage.appendChild(FF.GameUI.action(t('seeResults', 'See results'), function () { end(); }, { icon: 'trophy' }));
-      root.appendChild(stage);
-      if (FF.Nav && FF.Nav.focusFirst) FF.Nav.focusFirst(stage);
     }
 
     render();
@@ -897,7 +888,8 @@ window.FF = window.FF || {};
     TYPE_EXTRA_SECS: TYPE_EXTRA_SECS, TYPE_BONUS: TYPE_BONUS, isTyped: isTyped, checkTyped: checkTyped, secondsFor: secondsFor,
     aliasesOf: aliasesOf, layout: layout, spelled: spelled, targetName: targetName, tileSet: tileSet, relatedNames: relatedNames, MIN_POOL: MIN_POOL, FLASH_BONUS: FLASH_BONUS, STREAK_BONUS: STREAK_BONUS,
     sanitize: sanitize, isStandard: isStandard, pool: pool, rng: rng, decoys: decoys, alikeOf: alikeOf,
-    prepare: prepare, deal: deal, points: points, roomPoints: roomPoints, summary: summary
+    prepare: prepare, deal: deal, points: points, roomPoints: roomPoints, summary: summary,
+    sanitizeSetup: sanitizeSetup, endSummary: endSummary
   };
 
   /* Flags in Guess It!: a room or a seeded run plays the standard flags; otherwise
@@ -909,11 +901,16 @@ window.FF = window.FF || {};
     if (racingNow()) FF.Random.seed(FF.Random.roundSeed(FF.Room.current().meta.seed, api.def.id, 'deck'));
     var seed = !racingNow() && opts && opts.seed != null ? opts.seed : Math.floor(rand0() * 4294967296);
     if (racingNow() || api.config.daily || api.config.challenge) { play(api, STANDARD, seed); return; }
-    setupScreen(api, function (cfg) {
-      if (!stillShown(api)) return;
-      if (!isStandard(cfg)) api.config.customRules = true;
-      play(api, cfg, seed);
-    }, opts);
+    FF.GameUI.setupOrReplay(api, {
+      key: SETUP_KEY, sanitize: sanitizeSetup,
+      show: function (go) { setupScreen(api, go, opts); },
+      play: function (cfg) {
+        if (!stillShown(api)) return;
+        FF.GameLength.apply(api, cfg);
+        if (!isStandard(cfg)) api.config.customRules = true;
+        play(api, cfg, seed);
+      }
+    });
   }
   FF.GuessCountry.startFlags = startFlags;
   FF.GuessCountry.setupScreen = setupScreen;
