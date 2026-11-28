@@ -661,11 +661,11 @@ test('numberChallenge: endSummary carries what the old results screen showed', (
   const cfg = R.sanitize({ mode: 'quick', level: 'normal' });
   const sum = R.question('normal', 1, R.rng('end'));
   const check = [{ item: sum, who: solo[0] }];
-  const s = G.endSummary(cfg, { right: 7, played: 10 }, solo, { me: { right: 7, played: 10, best: 4, fastest: 2300 } }, check);
+  const s = G.endSummary(cfg, { right: 7, played: 10 }, solo, { me: { right: 7, played: 10, best: 4 } }, check);
   assertEqual(s.headline, '7 of 10 right');
   assertEqual(s.note, G.summary(cfg));
   assertEqual(s.ring, { value: 0.7, label: 'Right' });
-  assertEqual(s.stats.map((x) => x.label + '=' + x.value), ['Best streak=4', 'Fastest=2.3 s']);
+  assertEqual(s.stats.map((x) => x.label + '=' + x.value), ['Best streak=4']);
   assert(s.stats.length <= 3, 'a ring leaves room for three stats');
   assertEqual([s.panel.title, typeof s.panel.draw], ['Sums to check', 'function']);
   assert(!s.lines, 'one player has no per-player lines');

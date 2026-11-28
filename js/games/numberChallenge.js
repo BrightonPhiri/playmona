@@ -649,7 +649,7 @@ window.FF = window.FF || {};
   /* ================= the end ================= */
 
   /* What the end screen shows (FF.EndScreen) for a solo or turns run. Pure.
-     totals: { right, played }; stats[id] = { right, played, best, fastest (ms) };
+     totals: { right, played }; stats[id] = { right, played, best };
      check: [{ item, who }], the sums that went wrong. */
   function endSummary(cfg, totals, scorers, stats, check) {
     var s = {
@@ -1096,7 +1096,7 @@ window.FF = window.FF || {};
       if (best >= 10) ach.push('streak10');
       if (cfg.mode !== 'sprint' && totals.played > 0 && totals.right === totals.played) ach.push('perfect');
       var shown = {};
-      scorers.forEach(function (e) { shown[e.id] = { right: stats[e.id].right, played: stats[e.id].played, best: turn.best[e.id] || 0, fastest: stats[e.id].fastest }; });
+      scorers.forEach(function (e) { shown[e.id] = { right: stats[e.id].right, played: stats[e.id].played, best: turn.best[e.id] || 0 }; });
       var check = [];
       played.forEach(function (p) { if (!p.sprint && !p.ok) check.push({ item: p.item, who: p.who }); });
       api.end({

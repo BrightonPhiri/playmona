@@ -222,6 +222,13 @@ window.FF = window.FF || {};
         hint === undefined ? FF.t('timeLimitDesc', 'Off means no countdown.') : hint);
     },
 
+    /* The seconds a game gives for an answer: in a room the host's lobby choice (api.config.timer), else the
+       game's own setup (cfg.timer); fallback when that is missing. 0 means no countdown. */
+    timerFor: function (api, cfg, fallback) {
+      var inRoom = !!(api && api.config && api.config.room);
+      return FF.util.secondsOr(inRoom ? api.config.timer : cfg && cfg.timer, fallback);
+    },
+
     /* A game's own setup screen, or, for Play again, its saved setup straight away.
        opts: { key, sanitize, show(play), play(cfg) }. The saved setup always goes through sanitize. */
     setupOrReplay: function (api, opts) {

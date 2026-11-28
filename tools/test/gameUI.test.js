@@ -81,3 +81,16 @@ test('gameUI: quizStats turns a game\'s per-player counts into the shape the end
   assertEqual(out.b, { right: 2, played: 5, best: undefined, fastest: null });
   assertEqual(FF.GameUI.quizStats({ scoring: {} }, [{ id: 'a' }], { a: { c: 0, a: 0, fastest: null } }).a.best, undefined, 'a game with no record still works');
 });
+
+test('gameUI: timerFor reads the host\'s lobby clock in a room and the game\'s setup outside one', function () {
+  const FF = boot();
+  const room = function (timer) { return { config: { room: true, timer: timer } }; };
+  const solo = function (timer) { return { config: { room: false, timer: timer } }; };
+  assertEqual(FF.GameUI.timerFor(room(45), { timer: 10 }, 20), 45, 'in a room the lobby timer wins');
+  assertEqual(FF.GameUI.timerFor({ config: { room: true } }, { timer: 10 }, 20), 20, 'in a room with no lobby timer it falls back, not to the setup');
+  assertEqual(FF.GameUI.timerFor(solo(45), { timer: 10 }, 20), 10, 'outside a room the setup timer wins');
+  assertEqual(FF.GameUI.timerFor(solo(45), {}, 20), 20, 'outside a room with none, the fallback');
+  assertEqual(FF.GameUI.timerFor(solo(45), null, 20), 20, 'no setup at all');
+  assertEqual(FF.GameUI.timerFor(room(0), { timer: 10 }, 20), 0, '0 is off in a room');
+  assertEqual(FF.GameUI.timerFor(solo(45), { timer: 0 }, 20), 0, '0 is off outside a room');
+});

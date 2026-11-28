@@ -993,7 +993,8 @@ window.FF = window.FF || {};
       var met = [];          // { name, right, clue } for the recap
 
       // A room's answer clock leaves time to read every clue.
-      var timerSecs = c.timer > 0 ? Math.max(c.timer, WHO_ONLINE_MIN_SECS) : 0;
+      var lobbySecs = FF.GameUI.timerFor(api, c, WHO_STANDARD.timer);
+      var timerSecs = lobbySecs > 0 ? Math.max(lobbySecs, WHO_ONLINE_MIN_SECS) : 0;
       var race = racing ? FF.Race.forGame(api, {
         rounds: rounds,
         timerMs: timerSecs * 1000,
@@ -1292,7 +1293,7 @@ window.FF = window.FF || {};
       var spelling = isSpelled(c) && !racing;
       if (timed) FF.GameLength.manual();
       var base = c.timer;
-      var timerSecs = c.timer;   // a room answers on the standard clock
+      var timerSecs = FF.GameUI.timerFor(api, c, VERSE_STANDARD.timer);   // a room answers on the host's clock
       var totals = tallies(scorers);
       var learnt = [];
 
