@@ -6132,7 +6132,11 @@ button.imp-card:focus-visible { outline: 3px solid var(--focus-ring); outline-of
   background: none;
   cursor: pointer;
   display: block;
-  touch-action: none;
+  /* pan-y, not none: a finger sliding up or down scrolls the page, which is how
+     you reach the rest of a tall board. Sideways movement still starts a drag,
+     and that is the one that matters here — moving a bottle along the row. Tray
+     to drawer is a tap and then a tap. */
+  touch-action: pan-y;
   -webkit-tap-highlight-color: transparent;
 }
 .br-slot:disabled { cursor: default; }
@@ -6236,7 +6240,18 @@ button.imp-card:focus-visible { outline: 3px solid var(--focus-ring); outline-of
   opacity: 0.35;
 }
 
-.br-drawer--hidden { perspective: 1200px; }
+/* The closed drawer is not drawn while the player is working: it was a tall
+   grey slab doing nothing, and on a phone it pushed the buttons off screen. It
+   arrives when the row is right, and turns round. */
+.br-drawer--hidden { display: none; perspective: 1200px; }
+.br-board.is-solved .br-drawer--hidden {
+  display: block;
+  animation: br-drawer-in 320ms var(--ease) both;
+}
+@keyframes br-drawer-in {
+  from { opacity: 0; transform: translateY(-14px) scaleY(0.85); }
+  to { opacity: 1; transform: none; }
+}
 .br-flip {
   position: relative;
   min-height: 118px;
@@ -6308,7 +6323,7 @@ button.imp-card:focus-visible { outline: 3px solid var(--focus-ring); outline-of
   border-radius: var(--r-sm);
   background: rgba(255, 255, 255, 0.07);
   cursor: pointer;
-  touch-action: none;
+  touch-action: pan-y;
   -webkit-tap-highlight-color: transparent;
   transition: transform var(--dur) var(--ease), background var(--dur) var(--ease);
 }
@@ -6362,6 +6377,17 @@ button.imp-card:focus-visible { outline: 3px solid var(--focus-ring); outline-of
   flex-wrap: wrap;
 }
 .br-actions .btn { min-height: var(--tap-lg); }
+
+/* Check order and Clear drawer ride along the bottom of the screen, so a board
+   too tall to fit never leaves them out of reach. */
+.br-arena > .br-actions {
+  position: sticky;
+  bottom: var(--sp-2);
+  z-index: 3;
+  padding: var(--sp-2) 0;
+  border-radius: var(--r-pill);
+  background: linear-gradient(180deg, transparent 0%, var(--br-arena-deep) 45%);
+}
 
 /* ---------- how the last check went ---------- */
 
@@ -6466,6 +6492,7 @@ button.imp-card:focus-visible { outline: 3px solid var(--focus-ring); outline-of
 
 @media (prefers-reduced-motion: reduce) {
   .br-flip { transition: none; }
+  .br-board.is-solved .br-drawer--hidden { animation: none; }
   .br-pop .br-slot__bottle,
   .br-shake .br-drawer--solve { animation: none; }
 }

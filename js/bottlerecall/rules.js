@@ -71,16 +71,6 @@ window.FF = window.FF || {};
     return 0;
   }
 
-  /* What the player has to beat for the next star up, for the results screen. */
-  function nextStarUp(stage, got) {
-    if (!stage || !stage.stars || got >= 3) return null;
-    var tier = got === 2 ? 'three' : (got === 1 ? 'two' : 'one');
-    return {
-      mistakes: stage.stars[tier],
-      seconds: Math.round((stage.expectedSeconds || 60) * TIME_MULT[tier])
-    };
-  }
-
   /* ---------- stages ---------- */
 
   function count() { return data().length; }
@@ -181,7 +171,6 @@ window.FF = window.FF || {};
   FF.BottleRecall.Rules = {
     check: check,
     stars: stars,
-    nextStarUp: nextStarUp,
     count: count,
     stage: stage,
     bands: bands,
