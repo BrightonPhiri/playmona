@@ -348,9 +348,8 @@ window.FF = window.FF || {};
             /* Free Play: the two rows stay side by side for as long as the
                player wants to look at them. */
             FF.ui.clear(actions);
-            actions.appendChild(FF.GameUI.feedback('good', t('brMatches', 'That is the order. The hidden drawer agrees.')));
-            actions.appendChild(button(t('brSeeStars', 'See your stars'), {
-              icon: 'star', class: 'btn-lg btn-primary',
+            actions.appendChild(button(t('brContinue', 'Continue'), {
+              icon: 'play', class: 'btn-lg btn-primary',
               onClick: function () { stageResults(stage, state.result); }
             }));
           });
