@@ -29,7 +29,10 @@ and drawer artwork already exists.
 - The drawer reveal is the pay-off and has to feel good.
 - Native PlayMona: `FF.registerGame`, `FF.GameUI`, design tokens, saved progress
   through `FF.Storage` + `FF.Sync`, offline, works from `file://`.
-- Comfortable at 360 px wide and on a phone with one thumb.
+- Comfortable at 360 px wide and on a phone with one thumb: a finger sliding up or
+  down the board scrolls the page (`touch-action: pan-y`, so sideways drags still
+  move a bottle), and Check order sticks to the bottom of the screen so a tall
+  board never hides it.
 
 ## Non-goals
 
@@ -159,15 +162,20 @@ answer to 25 px chips on a 360 px screen.
 
 ### The reveal
 
+**The hidden drawer is not drawn while the player is working.** It was a tall grey
+slab doing nothing, and on a phone it pushed Check order off the bottom of the
+screen. It arrives at the reveal.
+
 Only when the row is exactly right:
 
 1. Input is disabled, the completion sound plays.
 2. The solving drawer glides forward and its bottles lift and settle.
-3. The hidden drawer rotates on its X axis from the "?" face to the open face, with
-   its purple glow coming up, and the real order is inside.
+3. The hidden drawer slides into place closed, then rotates on its X axis from the
+   "?" face to the open face, with its purple glow coming up and the real order
+   inside.
 4. Both rows sit one above the other so the player can see they match, with a short
    particle burst and the star sound.
-5. Then the results screen.
+5. **Continue** goes to the results screen. The two rows stay up until it is tapped.
 
 With `reduceMotion` or `animations: false`, the rotate becomes a cross-fade and the
 particles are skipped. Sound respects `FF.Settings`.
@@ -176,7 +184,7 @@ particles are skipped. Sound respects `FF.Settings`.
 
 Stage number, stars earned (animated in), mistakes, completion time, the previous
 best for that stage, and three buttons: **Play again**, **Next stage**,
-**All stages**. Per-stage rather than one end screen for the visit, following
+**All stages**. No advice about what to do better: the numbers are the feedback. Per-stage rather than one end screen for the visit, following
 Mission Trail, which does exactly this.
 
 ## The stage ladder

@@ -123,13 +123,6 @@ test('br stars: both the mistakes and the clock have to be met', function () {
   assertEqual(R.stars(s, 0, 151), 0, 'past the one-star time is no stars');
 });
 
-test('br stars: the next tier up is reported in both numbers', function () {
-  const s = { stars: { three: 3, two: 5, one: 8 }, expectedSeconds: 60 };
-  assertEqual(R.nextStarUp(s, 2), { mistakes: 3, seconds: 60 });
-  assertEqual(R.nextStarUp(s, 1), { mistakes: 5, seconds: 90 });
-  assertEqual(R.nextStarUp(s, 3), null);
-});
-
 /* ---------------- timed challenge ---------------- */
 
 test('br timed: boards grow, and no single award is over ten', function () {

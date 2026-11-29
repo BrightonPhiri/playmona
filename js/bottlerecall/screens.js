@@ -406,13 +406,6 @@ window.FF = window.FF || {};
           : t('brFirstTime', 'First time'))
       ]));
 
-      var up = R.nextStarUp(stage, res.stars);
-      if (up) {
-        wrap.appendChild(FF.GameUI.note(t('brNextStar',
-          'For one more star: {m} mistakes or fewer, inside {s}.',
-          { m: up.mistakes, s: clock(up.seconds * 1000) })));
-      }
-
       var acts = div('br-actions');
       if (stage.id < R.count()) {
         acts.appendChild(button(t('brNextStage', 'Next stage'), {
