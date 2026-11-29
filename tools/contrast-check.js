@@ -211,8 +211,8 @@ if (base['br-arena']) {
   check('br muted on arena', base['br-muted'], base['br-arena'], 4.5);
   check('br text on the lit top', base['br-text'], base['br-arena-2'], 4.5);
   check('br metal on arena', base['br-metal'], base['br-arena'], 3);
-  check('br count ink on right', base['br-arena-deep'], base['br-good'], 4.5);
-  check('br count ink on near', base['br-gold-ink'], base['br-near'], 4.5);
+  check('br tick ink on green', base['br-arena-deep'], base['br-good'], 4.5);
+  check('br cross ink on red', base['br-arena-deep'], base['br-bad'], 4.5);
   ['br-glow', 'br-good', 'br-near', 'br-bad', 'br-gold'].forEach(function (c) { check(c + ' on arena', base[c], base['br-arena'], 3); });
 }
 

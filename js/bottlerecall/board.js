@@ -8,6 +8,10 @@
    reveal() is called, so the answer cannot be found by looking at
    the page.
 
+   After a check, setMarks() puts a tick or a cross under each place.
+   A mark belongs to the bottle that earned it: move that bottle and
+   the mark goes with it, because it no longer says anything true.
+
    Bottles move by drag or by tap-then-tap; neither is a fallback for
    the other. A long press enlarges a bottle, which is how a twelve
    slot board stays readable on a phone.
@@ -53,6 +57,8 @@ window.FF = window.FF || {};
     var holdTimer = null;
     var zoom = null;
     var booted = false;          // the first paint happens before create() returns
+    var marks = [];              // true, false or undefined per slot, from the last check
+    var markedFor = [];          // the bottle each mark was given for
 
     var cols = columns(slots);
     var root = el('div', {
@@ -112,7 +118,24 @@ window.FF = window.FF || {};
         el('span', { class: 'br-slot__hole', 'aria-hidden': 'true' })
       ];
       if (row[index]) kids.push(el('span', { class: 'br-slot__bottle' }, bottleImg(row[index])));
+      var mark = markFor(index);
+      if (mark !== undefined) {
+        kids.push(el('span', { class: 'br-mark ' + (mark ? 'is-right' : 'is-wrong'), 'aria-hidden': 'true' },
+          FF.Icons ? FF.Icons.icon(mark ? 'check' : 'close') : (mark ? '✓' : '✗')));
+      }
       return kids;
+    }
+
+    /* A mark only stands while the bottle that earned it is still in that place. */
+    function markFor(index) {
+      if (marks[index] === undefined) return undefined;
+      if (!row[index] || markedFor[index] !== row[index]) return undefined;
+      return marks[index];
+    }
+
+    function clearMarks() {
+      marks = [];
+      markedFor = [];
     }
 
     function makeSlot(index) {
@@ -148,9 +171,17 @@ window.FF = window.FF || {};
 
     function slotLabel(index) {
       var id = row[index];
-      return id
-        ? t('brSlotFull', 'Position {n}, {bottle}', { n: index + 1, bottle: lib().label(id) })
-        : t('brSlotEmpty', 'Position {n}, empty', { n: index + 1 });
+      if (!id) return t('brSlotEmpty', 'Position {n}, empty', { n: index + 1 });
+      var mark = markFor(index);
+      if (mark === true) {
+        return t('brSlotRight', 'Position {n}, {bottle}, right place',
+          { n: index + 1, bottle: lib().label(id) });
+      }
+      if (mark === false) {
+        return t('brSlotWrong', 'Position {n}, {bottle}, wrong place',
+          { n: index + 1, bottle: lib().label(id) });
+      }
+      return t('brSlotFull', 'Position {n}, {bottle}', { n: index + 1, bottle: lib().label(id) });
     }
 
     /* ---------- drawing ---------- */
@@ -159,8 +190,10 @@ window.FF = window.FF || {};
       for (var i = 0; i < slots; i++) {
         var node = slotNodes[i];
         var id = row[i] || '';
-        if (node.getAttribute('data-holds') !== id) {
-          node.setAttribute('data-holds', id);
+        var mark = markFor(i);
+        var key = id + '|' + (mark === undefined ? '' : mark);
+        if (node.getAttribute('data-holds') !== key) {
+          node.setAttribute('data-holds', key);
           FF.ui.clear(node);
           slotInner(i).forEach(function (k) { node.appendChild(k); });
         }
@@ -368,18 +401,30 @@ window.FF = window.FF || {};
     return {
       node: root,
       getRow: function () { return row.slice(); },
-      setRow: function (ids) {
+      setRow: function (ids, savedMarks) {
         for (var i = 0; i < slots; i++) row[i] = ids && ids[i] && pool.indexOf(ids[i]) !== -1 ? ids[i] : undefined;
+        if (savedMarks && savedMarks.length) {
+          marks = savedMarks.slice();
+          markedFor = row.slice();
+        } else clearMarks();
         selected = null;
         paint();
       },
       full: function () { return filledCount() === slots; },
       clear: function () {
         for (var i = 0; i < slots; i++) row[i] = undefined;
+        clearMarks();
         selected = null;
         sound('flip');
         paint();
       },
+      /* Puts a tick or a cross under each place, from the check just made. */
+      setMarks: function (list) {
+        marks = (list || []).slice();
+        markedFor = row.slice();
+        paint();
+      },
+      marks: function () { return marks.slice(); },
       shake: function () {
         if (opts.reduceMotion) return;
         root.classList.remove('br-shake');

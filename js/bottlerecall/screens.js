@@ -6,7 +6,7 @@
 
      landing      what you have done, and the two ways in
      picker       100 stages in bands, locked ones greyed
-     play         the drawers, the tray, Check Order and the history
+     play         the drawers, the tray and Check Order
      results      stars, mistakes, time, best, and where to go next
      timed setup  30 / 60 / 120 seconds, with your best for each
      timed run    board after board until the clock stops
@@ -142,7 +142,7 @@ window.FF = window.FF || {};
       stage.appendChild(FF.GameUI.kicker(t('brName', 'Bottle Recall')));
       stage.appendChild(FF.GameUI.prompt(t('brTagline', 'Work out the secret order.'), 'md'));
       stage.appendChild(FF.GameUI.note(t('brHowShort',
-        'Fill the drawer, tap Check Order, and use the two numbers to work out what goes where.')));
+        'Fill the drawer and tap Check order. A tick means that bottle is in the right place.')));
 
       stage.appendChild(div('br-summary', [
         chip('star', t('brStars', 'Stars'), tot.stars + ' / ' + (R.count() * 3)),
@@ -242,7 +242,6 @@ window.FF = window.FF || {};
       var state = {
         id: id,
         mistakes: resume ? resume.mistakes : 0,
-        history: resume ? resume.history.slice() : [],
         elapsed: resume ? resume.ms : 0,
         startedAt: Date.now(),
         finished: false
@@ -250,9 +249,8 @@ window.FF = window.FF || {};
 
       var screen = buildPlay(stage, state, null);
       live = { board: screen.board, stage: stage, state: state };
-      if (resume) screen.board.setRow(resume.slots);
+      if (resume) screen.board.setRow(resume.slots, resume.marks);
       mount(root, screen.node);
-      screen.renderHistory();
       startClock(screen, state);
     }
 
@@ -295,18 +293,10 @@ window.FF = window.FF || {};
         icon: 'shuffle', class: 'btn-lg', onClick: function () { board.clear(); }
       });
 
-      var historyList = div('br-history__list');
-      var history = div('br-history', [
-        div('br-history__title', t('brYourChecks', 'Your checks')),
-        div('br-key', [
-          span('', [el('i', { class: 'right' }), t('brKeyRight', 'in the right place')]),
-          span('', [el('i', { class: 'near' }), t('brKeyNear', 'in the drawer, wrong place')])
-        ]),
-        historyList
-      ]);
+      var says = div('br-says', t('brFillIt', 'Fill the drawer, then check the order.'));
 
       var actions = div('br-actions', [clearBtn, checkBtn]);
-      var arena = div('br-arena', [hud, board.node, actions, history]);
+      var arena = div('br-arena', [hud, board.node, says, actions]);
       var wrap = FF.GameUI.stage({ wide: stage.slots > 6 });
       wrap.appendChild(arena);
       wrap.appendChild(div('br-actions', [
@@ -319,44 +309,32 @@ window.FF = window.FF || {};
         P.saveRun({
           stage: state.id,
           slots: board.getRow(),
-          history: state.history,
+          marks: board.marks(),
           mistakes: state.mistakes,
           ms: state.elapsed + (Date.now() - state.startedAt)
         });
       }
 
-      function renderHistory() {
-        FF.ui.clear(historyList);
-        state.history.forEach(function (h, i) {
-          var row = div('br-attempt__row');
-          h.guess.forEach(function (id) {
-            row.appendChild(span('br-chip', el('img', { src: Lib.src(id), alt: '' })));
-          });
-          historyList.appendChild(el('div', {
-            class: 'br-attempt',
-            'aria-label': t('brAttemptSays', 'Check {n}: {r} in the right place, {k} in the drawer but elsewhere',
-              { n: state.history.length - i, r: h.right, k: h.near })
-          }, [
-            span('br-attempt__no', String(state.history.length - i)),
-            row,
-            div('br-attempt__counts', [
-              span('br-count br-count--right', String(h.right)),
-              span('br-count br-count--near', String(h.near))
-            ])
-          ]));
-        });
+      /* The one line of words on the play screen: how the last check went.
+         The ticks and crosses say the same thing place by place, so nothing
+         here depends on colour. */
+      function report(res) {
+        FF.ui.clear(says);
+        says.className = 'br-says ' + (res.right ? 'is-some' : 'is-none');
+        says.appendChild(document.createTextNode(
+          res.right === stage.slots - 1
+            ? t('brOneToGo', 'One to go.')
+            : res.right
+              ? t('brSomeRight', '{n} of {total} in the right place.', { n: res.right, total: stage.slots })
+              : t('brNoneRight', 'None of them are in the right place.')));
+        if (FF.UI && FF.UI.announce) FF.UI.announce(says.textContent);
       }
 
       function onCheck() {
         if (state.finished || !board.full()) return;
-        var guess = board.getRow();
-        var res = R.check(stage.answer, guess);
-        state.history.unshift({ guess: guess, right: res.right, near: res.near });
-        renderHistory();
-        if (FF.UI && FF.UI.announce) {
-          FF.UI.announce(t('brAttemptSays', 'Check {n}: {r} in the right place, {k} in the drawer but elsewhere',
-            { n: state.history.length, r: res.right, k: res.near }));
-        }
+        var res = R.check(stage.answer, board.getRow());
+        board.setMarks(res.marks);
+        report(res);
         if (res.solved) {
           state.finished = true;
           state.solvedAt = Date.now();        // the clock stops here, not when the player moves on
@@ -388,7 +366,6 @@ window.FF = window.FF || {};
       return {
         node: wrap,
         board: board,
-        renderHistory: renderHistory,
         setClock: function (ms) { clockPill.querySelector('b').textContent = clock(ms); }
       };
     }
@@ -503,12 +480,11 @@ window.FF = window.FF || {};
         stars: deal.stars,
         expectedSeconds: deal.expectedSeconds
       };
-      var state = { id: stage.id, mistakes: 0, history: [], elapsed: 0, startedAt: Date.now(), finished: false };
+      var state = { id: stage.id, mistakes: 0, elapsed: 0, startedAt: Date.now(), finished: false };
       if (live && live.board) live.board.destroy();
       var screen = buildPlay(stage, state, run);
       live = { board: screen.board, timedRun: run, state: state };
       mount(root, screen.node);
-      screen.renderHistory();
     }
 
     function boardSolved(run, stage, state) {

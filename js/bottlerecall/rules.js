@@ -38,20 +38,23 @@ window.FF = window.FF || {};
 
   /* ---------- a check ---------- */
 
-  /* right: bottles in exactly the right place.
-     near:  bottles that are in the drawer, but not where they were put. */
+  /* The tray holds exactly the bottles the drawer wants, so every bottle is in
+     there somewhere and the only question is where. A check marks each place
+     right or wrong:
+
+       marks: true for a bottle in exactly the right place
+       right: how many of those there are
+
+     A bottle marked wrong is never said to belong anywhere in particular. */
   function check(answer, guess) {
-    var inAnswer = {};
-    var i;
-    for (i = 0; i < answer.length; i++) inAnswer[answer[i]] = true;
+    var marks = [];
     var right = 0;
-    var near = 0;
-    for (i = 0; i < answer.length; i++) {
-      if (!guess[i]) continue;
-      if (guess[i] === answer[i]) right++;
-      else if (inAnswer[guess[i]]) near++;
+    for (var i = 0; i < answer.length; i++) {
+      var hit = !!guess[i] && guess[i] === answer[i];
+      marks.push(hit);
+      if (hit) right++;
     }
-    return { right: right, near: near, solved: right === answer.length };
+    return { right: right, marks: marks, solved: right === answer.length };
   }
 
   /* ---------- stars ---------- */
@@ -106,7 +109,7 @@ window.FF = window.FF || {};
     var Lib = FF.BottleRecall.Library;
     if (!s || typeof s.id !== 'number') return 'no id';
     if (!(s.slots > 0)) return 'no slots';
-    if (!s.pool || s.pool.length < s.slots) return 'tray smaller than the drawer';
+    if (!s.pool || s.pool.length !== s.slots) return 'the tray must hold exactly what the drawer wants';
     if (!s.answer || s.answer.length !== s.slots) return 'answer does not fill the drawer';
     var seen = {};
     var i;
@@ -163,9 +166,8 @@ window.FF = window.FF || {};
   function dealBoard(random, solved) {
     var Lib = FF.BottleRecall.Library;
     var slots = timedSlots(solved);
-    var poolSize = Math.min(Lib.ids.length, slots + 2);
     var bag = random.shuffle ? random.shuffle(Lib.ids.slice()) : Lib.ids.slice();
-    var pool = bag.slice(0, poolSize);
+    var pool = bag.slice(0, slots);
     var order = random.shuffle ? random.shuffle(pool.slice()) : pool.slice();
     return {
       slots: slots,
