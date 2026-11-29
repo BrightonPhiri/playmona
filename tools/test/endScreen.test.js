@@ -1,4 +1,6 @@
 'use strict';
+const fs = require('fs');
+const path = require('path');
 const { loadFF, test, assert, assertEqual } = require('./harness');
 
 const BASE = ['js/core.js', 'js/i18n.js', 'js/icons.js', 'js/ui-kit.js', 'js/gameUI.js', 'js/endScreen.js'];
@@ -156,4 +158,37 @@ test('endScreen: a game note shows under the headline', function () {
   const { FF, root } = setup();
   FF.EndScreen.render(root, { kind: 'room', ranked: [ME, { id: 'b', name: 'Amy', points: 3 }], summary: { note: 'Time ran out, so the most swaps counted.' }, actions: [] });
   assert(findClass(root, 'end-subnote') && textOf(root).indexOf('Time ran out') !== -1, 'note shown');
+});
+
+/* The guards below read the game files themselves, so a game cannot slip back to its own screens. */
+const ROOT = path.join(__dirname, '..', '..');
+function read(rel) { return fs.readFileSync(path.join(ROOT, rel), 'utf8'); }
+function gameFiles() {
+  return fs.readdirSync(path.join(ROOT, 'js/games')).filter(function (f) { return /\.js$/.test(f); });
+}
+
+test('end screen guard: every game with its own setup screen says setup: true', function () {
+  const checked = [];
+  gameFiles().forEach(function (f) {
+    const src = read('js/games/' + f);
+    // A file that registers no game (the Flags engine inside Guess It!) has no setup to declare.
+    if (!/FF\.registerGame\(/.test(src)) return;
+    // Any function with setup in its name counts, so renaming setupScreen cannot dodge the guard.
+    if (!/function[ ]+[A-Za-z0-9_]*setup[A-Za-z0-9_]*[ ]*[(]/i.test(src)) return;
+    checked.push(f);
+    assert(/setup:\s*true/.test(src), f + ' has a setup screen but never says setup: true');
+  });
+  assert(checked.length >= 15, 'the guard really looked at the games (' + checked.length + ')');
+});
+
+test('end screen guard: no game draws an old results screen', function () {
+  const BANNED = ['nr-results', 'bs-results__score', 'srt-results__score', 'gs-recap', 'sw-recap', 'nc-recap',
+    'wm-recap', 'chr-recap__board', 'sc-rounds', 'pp-step'];
+  const files = gameFiles().map(function (f) { return 'js/games/' + f; }).concat(['js/net/parallel.js']);
+  files.forEach(function (rel) {
+    const src = read(rel);
+    BANNED.forEach(function (cls) {
+      assert(src.indexOf("'" + cls + "'") === -1, rel + ' still draws ' + cls);
+    });
+  });
 });

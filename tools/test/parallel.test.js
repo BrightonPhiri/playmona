@@ -311,6 +311,44 @@ test('parallel: a two-round room game banks every score, even when a phone runs 
   B.Room.leave();
 });
 
+test('parallel: a game that sends no summary still ends the room correctly', async function () {
+  const bus = makeBus();
+  const A = roomPhone(bus, 'Ana');
+  const B = roomPhone(bus, 'Ben');
+  const room = await A.Room.create({ dev: true });
+  await B.Room.join(room.code, {}, { dev: true });
+  await A.Room.startGame('memoryMatch', { questions: 1 });
+  await tick(20);
+
+  // The path every live game takes: no opts.summary at all.
+  function game(finishes) {
+    return {
+      rounds: 5, seconds: 1,
+      play: function (n, ctx) {
+        return {
+          start: function () { if (finishes) setTimeout(function () { ctx.done({ value: 7, moves: 4 }); }, 50); },
+          stop: function () { return { value: 2, moves: 1 }; }
+        };
+      },
+      describe: function () { return { kind: 'card', text: 'Same board for everyone' }; },
+      detail: function (a) { return a.moves + ' moves'; }
+    };
+  }
+  A.Parallel.run(roomApi(A), game(true));
+  B.Parallel.run(roomApi(B), game(false));
+
+  assert(await until(function () { return A.nexts.length > 0 && B.nexts.length > 0; }), 'the round settles on both phones');
+  A.nexts[0]();
+  B.nexts[0]();
+  assert(await until(function () { return A.ended === 1 && B.ended === 1; }, 2000), 'both phones reach the end screen');
+  assertEqual(A.endPayload.summary, undefined, 'no summary of its own');
+  assert(!A.endPayload.ranked && !A.endPayload.results, 'the room ranks the rows, never the game');
+  assertEqual(A.Race.scores()[A.Room.current().uid], 7);
+  assertEqual(B.Race.scores()[B.Room.current().uid], 2);
+  A.Room.leave();
+  B.Room.leave();
+});
+
 test('parallel: the games are online, describe every round and load after the race UI', function () {
   const room = fs.readFileSync(path.join(ROOT, 'js/net/roomUI.js'), 'utf8');
   const list = room.slice(room.indexOf('var ONLINE_GAMES'), room.indexOf('];', room.indexOf('var ONLINE_GAMES')));
