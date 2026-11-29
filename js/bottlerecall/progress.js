@@ -11,10 +11,11 @@
 
    A replay only ever raises stars and lowers bestMs / bestMistakes.
 
-   'bottleRecallRun' — the stage in hand, so a reload or a phone that
-   goes to sleep does not throw away minutes of working-out. Written
-   on every check, cleared when the stage ends. Never synced: it is
-   this device's unfinished business.
+   'bottleRecallRun' — the stage in hand, with the ticks and crosses
+   from the last check, so a reload or a phone that goes to sleep does
+   not throw away minutes of working-out. Written on every check,
+   cleared when the stage ends. Never synced: it is this device's
+   unfinished business.
    ============================================================ */
 window.FF = window.FF || {};
 
@@ -181,11 +182,11 @@ window.FF = window.FF || {};
   function loadRun() {
     var r = FF.Storage ? FF.Storage.get(RUN_KEY, null) : null;
     if (!r || typeof r !== 'object') return null;
-    if (!(r.stage > 0) || !Array.isArray(r.slots) || !Array.isArray(r.history)) return null;
+    if (!(r.stage > 0) || !Array.isArray(r.slots)) return null;
     return {
       stage: r.stage | 0,
       slots: r.slots,
-      history: r.history,
+      marks: Array.isArray(r.marks) ? r.marks : [],
       mistakes: Math.max(0, num(r.mistakes, 0) | 0),
       ms: Math.max(0, num(r.ms, 0))
     };

@@ -1,7 +1,7 @@
 'use strict';
-/* Bottle Recall: the 100 stages, the two numbers a check answers, the stars and
-   the timed scoring. The point of most of this is the promise that no stage is
-   a brute-force slog — the generator measures that with a reference player and
+/* Bottle Recall: the 100 stages, what a check answers, the stars and the timed
+   scoring. The point of most of this is the promise that no stage is a
+   brute-force slog — the generator measures that with a reference player and
    writes the result into the data, and the last test here replays that player
    on a sample so the claim keeps being checked. */
 const { loadFF, test, assert, assertEqual } = require('./harness');
@@ -53,10 +53,12 @@ test('br stages: a hundred of them, every one usable', function () {
   });
 });
 
-test('br stages: the tray always has two spare bottles, and no stage repeats', function () {
+test('br stages: the tray holds exactly the drawer, and no stage repeats', function () {
   const seen = new Set();
   STAGES.forEach(function (s) {
-    assertEqual(s.pool.length, Math.min(Lib.ids.length, s.slots + 2), 'stage ' + s.id + ' tray size');
+    assertEqual(s.pool.length, s.slots, 'stage ' + s.id + ' tray size');
+    assertEqual(s.pool.slice().sort().join(), s.answer.slice().sort().join(),
+      'stage ' + s.id + ': the tray and the answer are the same bottles');
     const key = s.pool.join(',') + '|' + s.answer.join(',');
     assert(!seen.has(key), 'stage ' + s.id + ' repeats an earlier tray and order');
     seen.add(key);
@@ -84,18 +86,27 @@ test('br stages: harder bands put more look-alike bottles in the tray', function
 
 /* ---------------- a check ---------------- */
 
-test('br check: counts the right places and the right bottles in wrong places', function () {
+test('br check: marks each place right or wrong', function () {
   const answer = ['blue', 'green', 'red'];
-  assertEqual(R.check(answer, ['blue', 'green', 'red']), { right: 3, near: 0, solved: true });
-  assertEqual(R.check(answer, ['blue', 'red', 'green']), { right: 1, near: 2, solved: false });
-  assertEqual(R.check(answer, ['green', 'red', 'blue']), { right: 0, near: 3, solved: false });
-  assertEqual(R.check(answer, ['white', 'silver', 'black']), { right: 0, near: 0, solved: false });
-  assertEqual(R.check(answer, ['blue', 'white', 'red']), { right: 2, near: 0, solved: false });
+  assertEqual(R.check(answer, ['blue', 'green', 'red']),
+    { right: 3, marks: [true, true, true], solved: true });
+  assertEqual(R.check(answer, ['blue', 'red', 'green']),
+    { right: 1, marks: [true, false, false], solved: false });
+  assertEqual(R.check(answer, ['green', 'red', 'blue']),
+    { right: 0, marks: [false, false, false], solved: false });
+  assertEqual(R.check(answer, ['blue', 'white', 'red']),
+    { right: 2, marks: [true, false, true], solved: false });
 });
 
-test('br check: a check never says which bottle or which slot', function () {
-  const out = R.check(['blue', 'green', 'red'], ['green', 'blue', 'white']);
-  assertEqual(Object.keys(out).sort().join(), 'near,right,solved');
+test('br check: a wrong place is never told where it belongs', function () {
+  const out = R.check(['blue', 'green', 'red'], ['green', 'blue', 'red']);
+  assertEqual(Object.keys(out).sort().join(), 'marks,right,solved');
+  assertEqual(out.marks, [false, false, true]);
+});
+
+test('br check: an unfinished row marks the empty places wrong', function () {
+  const out = R.check(['blue', 'green', 'red'], ['blue', undefined, undefined]);
+  assertEqual(out, { right: 1, marks: [true, false, false], solved: false });
 });
 
 /* ---------------- stars ---------------- */
@@ -140,11 +151,20 @@ test('br timed: a dealt board is a usable stage', function () {
   const seeded = { shuffle: function (a) { return a.slice().reverse(); } };
   for (let solved = 0; solved < 8; solved++) {
     const b = R.dealBoard(seeded, solved);
+    assertEqual(b.pool.length, b.slots, 'board after ' + solved + ' holds no spares');
     assertEqual(R.validate({
       id: 1, slots: b.slots, pool: b.pool, answer: b.answer,
       stars: b.stars, expectedSeconds: b.expectedSeconds
     }), null, 'board after ' + solved);
   }
+});
+
+test('br validate: a tray with spares in it is refused', function () {
+  const bad = {
+    id: 1, slots: 3, pool: ['blue', 'green', 'red', 'white'], answer: ['blue', 'green', 'red'],
+    stars: { three: 2, two: 4, one: 6 }, expectedSeconds: 50
+  };
+  assert(R.validate(bad), 'a four-bottle tray for a three-bottle drawer is refused');
 });
 
 /* ---------------- saved progress ---------------- */
@@ -190,15 +210,15 @@ test('br progress: two devices merge to the better of each', function () {
   assert(P.same(m, P.merge(b, a)), 'merging either way round gives the same thing');
 });
 
-test('br progress: the stage in hand survives a reload and is thrown away when it ends', function () {
+test('br progress: the stage in hand, and its marks, survive a reload', function () {
   FF.Storage.setScope('alice');
   P.clearRun();
   assertEqual(P.loadRun(), null);
-  P.saveRun({ stage: 7, slots: ['blue', 'red'], history: [{ guess: ['blue', 'red'], right: 1, near: 0 }], mistakes: 1, ms: 32000 });
+  P.saveRun({ stage: 7, slots: ['blue', 'red'], marks: [true, false], mistakes: 1, ms: 32000 });
   const back = P.loadRun();
   assertEqual(back.stage, 7);
   assertEqual(back.mistakes, 1);
-  assertEqual(back.history.length, 1);
+  assertEqual(back.marks, [true, false]);
   assertEqual(back.ms, 32000);
   P.clearRun();
   assertEqual(P.loadRun(), null);
@@ -216,8 +236,8 @@ test('br progress: rubbish in storage never crashes the game', function () {
 /* ---------------- the promise that stages are solvable ---------------- */
 
 /* The same reference player tools/gen-bottlerecall.js calibrates with: keep
-   playing an order that is still consistent with every answer so far. If a
-   stage needs far more checks than its data claims, the data is wrong. */
+   playing an order that is still consistent with every mark so far. If a stage
+   needs far more checks than its data claims, the data is wrong. */
 function solve(stage, rounds) {
   const pool = stage.pool;
   const slots = stage.slots;
@@ -234,8 +254,10 @@ function solve(stage, rounds) {
   function energy(cand, history) {
     let e = 0;
     for (let h = 0; h < history.length; h++) {
-      const got = R.check(cand, history[h].guess);
-      e += Math.abs(got.right - history[h].right) + Math.abs(got.near - history[h].near);
+      const entry = history[h];
+      for (let i = 0; i < slots; i++) {
+        if ((cand[i] === entry.guess[i]) !== entry.marks[i]) e++;
+      }
     }
     return e;
   }
@@ -245,26 +267,15 @@ function solve(stage, rounds) {
       const cand = randomOrder();
       let e = energy(cand, history);
       let stale = 0;
-      while (e > 0 && stale < 700) {
+      while (e > 0 && stale < 600) {
         const i = Math.floor(rand() * slots);
         const j = Math.floor(rand() * slots);
-        let k = -1;
-        let old = null;
-        if (rand() < 0.3) {
-          const spare = pool.filter(function (id) { return cand.indexOf(id) === -1; });
-          if (!spare.length) { stale++; continue; }
-          k = Math.floor(rand() * spare.length);
-          old = cand[i];
-          cand[i] = spare[k];
-        } else {
-          if (i === j) { stale++; continue; }
-          const t = cand[i]; cand[i] = cand[j]; cand[j] = t;
-        }
+        if (i === j) { stale++; continue; }
+        const t = cand[i]; cand[i] = cand[j]; cand[j] = t;
         const ne = energy(cand, history);
         if (ne <= e) { if (ne < e) stale = 0; else stale++; e = ne; } else {
           stale++;
-          if (k >= 0) cand[i] = old;
-          else { const t = cand[i]; cand[i] = cand[j]; cand[j] = t; }
+          const u = cand[i]; cand[i] = cand[j]; cand[j] = u;
         }
       }
       if (e === 0) return cand;
@@ -275,11 +286,11 @@ function solve(stage, rounds) {
   for (let g = 0; g < rounds; g++) {
     const history = [];
     let checks = 0;
-    for (checks = 1; checks <= 120; checks++) {
+    for (checks = 1; checks <= 150; checks++) {
       const guess = consistent(history);
       const got = R.check(stage.answer, guess);
       if (got.solved) break;
-      history.push({ guess: guess, right: got.right, near: got.near });
+      history.push({ guess: guess, marks: got.marks });
     }
     counts.push(checks);
   }

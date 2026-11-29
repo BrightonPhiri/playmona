@@ -4,12 +4,12 @@
 
 ## Intent
 
-A solo, stage-based deduction puzzle for PlayMona. A drawer under the counter holds
-a row of PlayMona bottles in a secret order. The player builds their guess at that
-order in the solving drawer on top, taps **Check Order**, and is told only *how many
-sit in the right place* and *how many are the right bottle in the wrong place* —
-never which. They narrow it down, and the moment they get it exactly right the
-bottom drawer turns round and shows the real order next to theirs.
+A solo, stage-based puzzle for PlayMona. A drawer under the counter holds a row of
+PlayMona bottles in a secret order, and the tray holds exactly those bottles — no
+spares. The player builds their guess in the solving drawer on top, taps **Check
+order**, and every place is marked right or wrong. A wrong one is never told where
+it belongs. They work it out, and the moment the whole row is right the bottom
+drawer turns round and shows the real order next to theirs.
 
 The arrangement is never shown, previewed or demonstrated before that moment. That
 is the whole game.
@@ -101,14 +101,26 @@ looked like it would need the biggest boards split into two separately-counted
 rows. Measuring the reference player showed otherwise — a median of 15 checks with
 whole-board counts — so the split was dropped before any of it was built.
 
+**4. Exactly the bottles the drawer wants, and each place marked right or wrong.
+— built, after playing approach 3.** Brighton played the two-number version and
+asked for two changes: show only as many bottles as there are places, and mark
+each place under the bottle that sits there. The two follow from each other. With
+no spares the arrangement is a permutation, so "right bottle, wrong place" is
+always `slots − right` and carries nothing — hence dropping that number. And with
+each place marked, the single total is redundant too, so the attempt history went
+with it. What is left is the simplest version of the game: put them somewhere, see
+which ones stuck, move the rest. It is quicker and far more legible than approach
+3, and it needed the star thresholds measuring again from scratch (below).
+
 ## The game
 
 ### A stage
 
-A stage has `slots` positions in one drawer, and a tray of `pool` bottles,
-`pool = slots + 2` (capped at the 17 in the library). The secret is an ordered
-choice of `slots` distinct bottles out of those `pool`. Every bottle appears at most
-once in the answer and at most once on the board.
+A stage has `slots` positions in one drawer and a tray holding exactly those
+`slots` bottles. The secret is one order of them. Every bottle appears once in the
+answer and once in the tray; an answer that simply repeats the order the tray is
+shown in is thrown back by the generator, since filling left to right would solve
+it without a thought.
 
 ### An attempt
 
@@ -116,14 +128,17 @@ once in the answer and at most once on the board.
    tapped to select then tapped to place. A placed bottle can be dragged to another
    slot (the two swap) or tapped to go back to the tray. **Clear row** empties it.
 2. **Check Order** lights up only when every slot is full.
-3. The attempt is scored and added to the history:
-   - `right` — bottles in exactly the right place
-   - `near` — bottles that are in the drawer but in the wrong place
-   - Shown as numbers and as a small row of pips. Never which bottle, never which
-     slot.
-4. **The row stays as it was.** The player changes the bottles they want to change
-   and checks again. This is what stops a twelve-slot stage from being a chore.
-5. All slots right ends the stage and starts the reveal.
+3. Every place is marked: a green tick under a bottle in the right place, a red
+   cross under one in the wrong place. A cross never hints where that bottle
+   belongs. One line above the buttons says the same thing in words — "5 of 8 in
+   the right place" — so the marks never rest on colour alone, and each slot's
+   own label says "right place" or "wrong place" for screen readers.
+4. **A mark belongs to the bottle that earned it.** Move that bottle and the mark
+   goes with it, because it no longer says anything true. A tick therefore stays
+   put as long as the player leaves that bottle alone.
+5. **The rest of the row stays as it was.** The player moves the crossed ones and
+   checks again. This is what stops a twelve-slot stage from being a chore.
+6. All slots right ends the stage and starts the reveal.
 
 Each failed check is one **mistake**. There is no attempt limit and no way to fail
 a stage — past the 1-star threshold it simply scores zero stars.
@@ -139,15 +154,8 @@ This does not break the platform's "never rely on colour alone" rule, which is
 about correct/wrong feedback: Bottle Recall's feedback is numbers. For screen
 readers each bottle still has a plain name (`FF.t('brBottleTeal', 'Teal bottle')`)
 on its button, which says nothing about where it belongs. A tap-and-hold on any
-bottle, in the tray, the board or the history, enlarges it in place, which is the
+bottle, in the tray or on the board, enlarges it in place, which is the
 answer to 25 px chips on a 360 px screen.
-
-### The history
-
-Every attempt stays on screen: a scaled-down row of bottle chips with its counts
-beside it, newest at the top, scrollable. This is the player's working-out, so it
-must be readable at 360 px — chips shrink with slot count, and a tap on a past
-attempt blows it up in a sheet.
 
 ### The reveal
 
@@ -174,34 +182,31 @@ Mission Trail, which does exactly this.
 ## The stage ladder
 
 100 stages, in bands. Deterministic — everyone plays the same stage 47 — so stars
-mean the same thing for everyone. The tray always holds two bottles more than the
-drawer.
+mean the same thing for everyone. The tray is the drawer: as many bottles as there
+are places.
 
-| Stages | Slots | Tray | Band name | Look-alikes in the tray |
-|---|---:|---:|---|---|
-| 1–10 | 3 | 5 | First orders | none at all |
-| 11–20 | 4 | 6 | Getting the idea | at most one pair |
-| 21–35 | 5 | 7 | Finding the pattern | 1 pair and up |
-| 36–50 | 6 | 8 | Narrowing down | 1 pair and up |
-| 51–65 | 7 | 9 | Sharp eyes | 2 pairs and up |
-| 66–80 | 8 | 10 | The long row | 2 pairs and up |
-| 81–90 | 10 | 12 | Deep drawer | 3 pairs and up |
-| 91–100 | 12 | 14 | Master cellar | 4 pairs and up |
+| Stages | Bottles | Band name | Look-alikes in the tray |
+|---|---:|---|---|
+| 1–10 | 3 | First orders | none at all |
+| 11–20 | 4 | Getting the idea | at most one pair |
+| 21–35 | 5 | Finding the pattern | 1 pair and up |
+| 36–50 | 6 | Narrowing down | 1 pair and up |
+| 51–65 | 7 | Sharp eyes | 2 pairs and up |
+| 66–80 | 8 | The long row | 2 pairs and up |
+| 81–90 | 10 | Deep drawer | 3 pairs and up |
+| 91–100 | 12 | Master cellar | 4 pairs and up |
 
 Within a band, later stages draw from more of the same colour family, so stage 80
 asks more of the eye than stage 66 even though the shape is the same. The first
 two bands never put two bottles of one family in the same tray: a beginner should
 not have to tell white from silver.
 
-**The counts always cover the whole drawer, and the plan to split the big boards
-into two separately-counted rows was dropped.** The reference player settled it:
-at twelve slots it finishes in a median of 15 checks with whole-board counts, so
-splitting was unnecessary — and splitting also made a ten-slot board *easier* than
-an eight-slot one, which broke the ladder. A wide board still wraps onto two lines
-on a narrow phone, but that is layout and nothing in the game knows about it.
+A wide board wraps onto two lines on a narrow phone, but that is layout and nothing
+in the game knows about it.
 
-Measured medians for the reference player, band by band: 3, 4, 5, 6, 7, 9, 12, 15
-checks.
+Measured medians for the reference player, band by band: 2, 3, 3, 4, 4, 5, 6, 7
+checks. Difficulty across the ladder is now carried as much by the size of the
+board and the work of rearranging it as by the number of checks.
 
 ## Stars
 
@@ -210,23 +215,24 @@ highest tier where both hold. Every number lives in the stage data, not in code.
 
 The thresholds are measured, not guessed. `tools/gen-bottlerecall.js` plays each
 board shape 80 times with a reference player that keeps playing an order still
-consistent with every answer it has had, found by local search — which is how a
-careful person plays. Three stars is that player's median, two stars is 1.7 times
-it, one star is 2.6 times it. Every individual stage is then played three times
-and thrown back if its median is past its own one-star budget.
+consistent with every mark it has had, found by local search. That player reasons
+harder than a person does — a person keeps the ticks and shuffles the rest — so
+three stars is its 60th percentile **plus one check**. Two stars is 1.7 times
+that, one star 2.6 times. Every individual stage is then played three times and
+thrown back if its median is past its own one-star budget.
 
 What that produced:
 
-| Slots | 3 stars | 2 stars | 1 star | Expected time |
+| Bottles | 3 stars | 2 stars | 1 star | Expected time |
 |---:|---:|---:|---:|---:|
 | 3 | 3 | 5 | 8 | 0:55 |
 | 4 | 4 | 7 | 10 | 1:15 |
-| 5 | 5 | 9 | 13 | 1:30 |
-| 6 | 6 | 10 | 16 | 1:50 |
-| 7 | 7 | 12 | 18 | 2:10 |
-| 8 | 9 | 15 | 23 | 2:35 |
-| 10 | 12 | 20 | 31 | 3:20 |
-| 12 | 15 | 26 | 39 | 4:10 |
+| 5 | 4 | 7 | 10 | 1:25 |
+| 6 | 5 | 9 | 13 | 1:40 |
+| 7 | 5 | 9 | 13 | 1:50 |
+| 8 | 6 | 10 | 16 | 2:05 |
+| 10 | 7 | 12 | 18 | 2:30 |
+| 12 | 8 | 14 | 21 | 3:00 |
 
 Time: `expectedSeconds = slots × 8 + threeStarMistakes × 10`, rounded up to the
 nearest 5. 3 stars needs the time within `expected`, 2 stars within
@@ -243,7 +249,7 @@ A separate mode off the landing screen. The player picks 30, 60 or 120 seconds a
 solves as many boards as they can.
 
 - Boards are dealt from `FF.Random`, starting at 3 slots and growing one slot every
-  two boards solved, stopping at 7. One row throughout.
+  two boards solved, stopping at 7. The tray matches the board, as in Free Play.
 - The clock starts when the first board appears, not on the setup screen, and
   nothing can be placed or checked once it hits zero.
 - Score per solved board, on the platform's small scale: **5** points at 3–4 slots,
@@ -288,8 +294,8 @@ with a `merge()` for `FF.Sync` that takes the better of two copies, exactly as
 `js/missiontrail/progress.js` does.
 
 `bottleRecallRun` — the live stage, written on every check and cleared when the
-stage ends: stage id, the bottles currently in each slot, the full attempt history
-and the elapsed milliseconds. A twelve-slot stage is several minutes of thinking,
+stage ends: stage id, the bottles currently in each slot, the marks from the last
+check and the elapsed milliseconds. A twelve-slot stage is several minutes of thinking,
 so a reload or a backgrounded phone must not throw it away. Timed runs are not
 resumed — the clock makes that meaningless; a reload ends the run.
 
@@ -331,9 +337,9 @@ Only the current stage's pool is preloaded, not the whole library.
 |---|---|
 | `js/bottlerecall/library.js` | the 18 bottles, their ids, screen-reader names and colour families |
 | `js/data/bottleRecallStages.js` | the 100 stage configs, generated |
-| `js/bottlerecall/rules.js` | scoring an attempt, star maths, timed points, validating a stage config |
+| `js/bottlerecall/rules.js` | marking a check, star maths, timed points, validating a stage config |
 | `js/bottlerecall/progress.js` | both storage keys; `merge()` for `FF.Sync` |
-| `js/bottlerecall/board.js` | the two drawers, the tray, drag and tap placement, the animations |
+| `js/bottlerecall/board.js` | the two drawers, the tray, drag and tap placement, the ticks and crosses, the animations |
 | `js/bottlerecall/screens.js` | landing, stage picker, play, results, timed setup and timed results |
 | `js/games/bottleRecall.js` | `FF.registerGame` and the wiring between the above |
 | `css/games.css` | a Bottle Recall block, tokens only |
@@ -355,8 +361,8 @@ FF.data.bottleRecallStages = {
       band: 'firstOrders',
       difficulty: 'beginner',
       slots: 3,
-      pool: ['brown', 'green', 'purple', 'silver', 'white'],
-      answer: ['green', 'white', 'silver'],
+      pool: ['olive', 'red', 'silver'],
+      answer: ['olive', 'silver', 'red'],
       expectedSeconds: 55,
       stars: { three: 3, two: 5, one: 8 }
     }
@@ -397,8 +403,8 @@ No `setup: true`, following Mission Trail: the landing screen is the setup.
   equal-footing path, not a fallback).
 - The CSS for the drawers and the rotate, within tokens.
 - The wording of the five `howToPlay` lines and the `FF.t` keys.
-- Exactly how the history row scales between 3 and 12 chips at 360 px, and how the
-  tap-and-hold enlargement looks.
+- Exactly how the ticks and crosses sit under a board that wraps onto two lines,
+  and how the tap-and-hold enlargement looks.
 - How the solver searches for a consistent order, as long as the figures it
   produces are stable across seeds.
 
@@ -406,9 +412,9 @@ No `setup: true`, following Mission Trail: the landing screen is the setup.
 
 `tools/test/bottleRecall.test.js`, for all 100 stages: the answer is a subset of
 the pool, every bottle id exists in the library, no bottle repeats within a stage,
-`pool.length === slots + 2` (or the cap), thresholds ascending, no two stages
-sharing both pool and answer, and the reference player beating a sample of stages
-inside their own one-star budget.
+`pool.length === slots` with the tray holding exactly the answer's bottles,
+thresholds ascending, no two stages sharing both pool and answer, and the
+reference player beating a sample of stages inside their own one-star budget.
 Plus the Bottle Recall block in `tools/test/points.test.js`.
 
 By hand, in the browser:
@@ -417,13 +423,13 @@ By hand, in the browser:
 2. A 10-slot and a 12-slot stage end to end, confirming the counts are right and
    the board is actually reasonable to solve.
 3. Drag, tap-to-place, slot-to-slot swap, tap-to-return, Clear row, tap-and-hold
-   to enlarge.
+   to enlarge; and that a mark disappears when its bottle is moved.
 4. Check Order disabled until the row is full; counts correct against a hand-worked
    example.
 5. The reveal, and both rows visibly matching.
 6. Stars at each tier, including a deliberately slow clean run dropping a tier.
 7. Replay never lowering a saved star rating.
-8. Stage locking; and a mid-stage reload bringing back the row, the history and the
+8. Stage locking; and a mid-stage reload bringing back the row, its marks and the
    clock.
 9. All three timed durations, including placing a bottle as the clock hits zero,
    and a reload during a timed run ending it cleanly.

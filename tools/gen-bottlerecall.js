@@ -3,10 +3,9 @@
    Writes js/data/bottleRecallStages.js: 100 stages of a hidden bottle order.
    Run after changing a band:  node tools/gen-bottlerecall.js
 
-   Every stage is a tray of `pool` bottles and a secret order of `slots` of them.
-   The player's only information is, per check, how many bottles sit in the right
-   place and how many are in the drawer but elsewhere — reported for the whole
-   board, or per row on the two-row boards.
+   Every stage is a tray holding exactly the bottles the drawer wants, in a secret
+   order. A check marks each place right or wrong, and says nothing about where a
+   wrongly placed bottle belongs.
 
    The star thresholds are measured, not guessed. A reference player (below) that
    always plays an order still consistent with every answer it has had is run many
@@ -52,12 +51,9 @@ function lookAlikePairs(list) {
 
 /* ---------- bands ---------- */
 
-/* The counts always cover the whole drawer. Measuring the reference player
-   showed that a player who keeps playing a consistent order gets there in a
-   sane number of checks even at twelve slots (median 15), so the drawer is
-   never split and the ladder's median climbs 3, 4, 5, 6, 7, 9, 12, 15. A wide
-   board still wraps onto two lines on a narrow phone — that is layout, and it
-   changes nothing about the game. */
+/* The tray holds exactly the bottles the drawer wants, so a stage is a secret
+   order of them and nothing else. A wide board wraps onto two lines on a narrow
+   phone — that is layout, and it changes nothing about the game. */
 const BANDS = [
   { from: 1, to: 10, slots: 3, band: 'firstOrders', difficulty: 'beginner', pairs: 0, maxPairs: 0 },
   { from: 11, to: 20, slots: 4, band: 'gettingTheIdea', difficulty: 'easy', pairs: 0, maxPairs: 1 },
@@ -70,7 +66,7 @@ const BANDS = [
 ];
 
 const POOL_MAX = ALL.length;
-const poolFor = (b) => Math.min(POOL_MAX, b.slots + 2);
+const poolFor = (b) => Math.min(POOL_MAX, b.slots);
 
 /* ---------- random ---------- */
 
@@ -96,21 +92,15 @@ function shuffled(list) {
 
 /* ---------- the rules, as numbers ---------- */
 
-/* Compares a guess against an answer. Both are arrays of pool indexes.
-   Returns [right, near] for the whole drawer. */
+/* Marks each place right or wrong. Both arrays hold pool indexes. */
 function feedback(answer, guess, out) {
-  const n = answer.length;
-  const inAnswer = feedback._set || (feedback._set = []);
-  for (let i = 0; i < 32; i++) inAnswer[i] = false;
-  for (let i = 0; i < n; i++) inAnswer[answer[i]] = true;
-  let right = 0, near = 0;
-  for (let i = 0; i < n; i++) {
-    if (guess[i] === answer[i]) right++;
-    else if (inAnswer[guess[i]]) near++;
+  let right = 0;
+  for (let i = 0; i < answer.length; i++) {
+    const hit = guess[i] === answer[i];
+    out[i] = hit;
+    if (hit) right++;
   }
-  out[0] = right;
-  out[1] = near;
-  return out;
+  return right;
 }
 
 /* ---------- the reference player ----------
@@ -121,17 +111,16 @@ function feedback(answer, guess, out) {
    — they do not compute the best probe, they play something that still fits. */
 
 function makeSolver(poolN, slots) {
-  const fbLen = 2;
-  const scratch = new Array(fbLen);
+  const scratch = new Array(slots);
 
+  /* How far a candidate is from having produced the answers already seen:
+     one point for every place it would have marked differently. */
   function energy(cand, history) {
     let e = 0;
     for (let h = 0; h < history.length; h++) {
       const entry = history[h];
-      feedback(cand, entry.guess, scratch);
-      for (let k = 0; k < fbLen; k++) {
-        const d = scratch[k] - entry.fb[k];
-        e += d < 0 ? -d : d;
+      for (let i = 0; i < slots; i++) {
+        if ((cand[i] === entry.guess[i]) !== entry.marks[i]) e++;
       }
     }
     return e;
@@ -147,38 +136,28 @@ function makeSolver(poolN, slots) {
     return bag.slice(0, slots);
   }
 
-  /* An order consistent with the history, or the closest found. */
+  /* An order consistent with every mark so far. Because the tray holds exactly
+     the bottles the drawer wants, a candidate is a permutation and the only
+     move needed is a swap. */
   function consistent(history) {
     if (!history.length) return randomOrder();
-    const spare = poolN - slots;
     let best = null, bestE = Infinity;
-    for (let restart = 0; restart < 24; restart++) {
+    for (let restart = 0; restart < 30; restart++) {
       const cand = randomOrder();
-      const out = []; // pool values not in cand
-      const inUse = new Array(poolN).fill(false);
-      cand.forEach((v) => { inUse[v] = true; });
-      for (let v = 0; v < poolN; v++) if (!inUse[v]) out.push(v);
       let e = energy(cand, history);
       let stale = 0;
-      while (e > 0 && stale < 900) {
-        let i, j, k = -1, old;
-        if (spare > 0 && rnd() < 0.3) {
-          i = int(slots); k = int(out.length);
-          old = cand[i]; cand[i] = out[k];
-        } else {
-          i = int(slots); j = int(slots);
-          if (i === j) { stale++; continue; }
-          const t = cand[i]; cand[i] = cand[j]; cand[j] = t;
-        }
+      while (e > 0 && stale < 600) {
+        const i = int(slots);
+        const j = int(slots);
+        if (i === j) { stale++; continue; }
+        const t = cand[i]; cand[i] = cand[j]; cand[j] = t;
         const ne = energy(cand, history);
         if (ne <= e) {
           if (ne < e) stale = 0; else stale++;
           e = ne;
-          if (k >= 0) out[k] = old;
         } else {
           stale++;
-          if (k >= 0) cand[i] = old;
-          else { const t = cand[i]; cand[i] = cand[j]; cand[j] = t; }
+          const u = cand[i]; cand[i] = cand[j]; cand[j] = u;
         }
       }
       if (e < bestE) { bestE = e; best = cand.slice(); }
@@ -190,14 +169,14 @@ function makeSolver(poolN, slots) {
   /* Plays one stage to the end. Returns the number of checks used. */
   return function play(answer) {
     const history = [];
-    for (let checks = 1; checks <= 200; checks++) {
+    for (let checks = 1; checks <= 300; checks++) {
       const guess = consistent(history);
-      const fb = new Array(fbLen);
-      feedback(answer, guess, fb);
-      if (fb[0] === slots) return checks;
-      history.push({ guess: guess, fb: fb });
+      const marks = new Array(slots);
+      const right = feedback(answer, guess, marks);
+      if (right === slots) return checks;
+      history.push({ guess: guess, marks: marks });
     }
-    return 200;
+    return 300;
   };
 }
 
@@ -244,8 +223,10 @@ BANDS.forEach(function (b) {
   const runs = [];
   const started = Date.now();
   for (let i = 0; i < GAMES_PER_SHAPE; i++) runs.push(play(pickAnswer(poolN, b.slots)));
-  /* Three stars is what the reference player manages about half the time. */
-  const three = percentile(runs, 0.5);
+  /* The reference player reasons harder than a person does: it plays an order
+     consistent with every mark so far, where a player will keep the ticks and
+     shuffle the rest. So three stars is its 60th percentile plus a check. */
+  const three = percentile(runs, 0.6) + 1;
   const two = Math.round(three * 1.7);
   const one = Math.round(three * 2.6);
   shapes[key] = { three: three, two: two, one: one, play: play, poolN: poolN };
@@ -273,8 +254,11 @@ BANDS.forEach(function (b) {
     let stage = null;
     for (let tries = 0; tries < 60; tries++) {
       const pool = pickPool(poolN, minPairs, b.maxPairs);
-      const answerIdx = pickAnswer(poolN, b.slots);
+      const answerIdx = pickAnswer(poolN, b.slots);   // a permutation of the tray
       const answer = answerIdx.map((i) => pool[i]);
+      /* The tray is shown in this same order, so an answer that simply repeats
+         it would be solved by filling left to right without a thought. */
+      if (answer.join(',') === pool.join(',')) continue;
       const key = pool.join(',') + '|' + answer.join(',');
       if (seenKeys[key]) continue;
       const runs = [shape.play(answerIdx), shape.play(answerIdx), shape.play(answerIdx)];

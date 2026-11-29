@@ -6112,9 +6112,12 @@ button.imp-card:focus-visible { outline: 3px solid var(--focus-ring); outline-of
 .br-slots {
   display: grid;
   grid-template-columns: repeat(var(--br-cols, 4), minmax(0, 1fr));
-  gap: var(--sp-4) var(--sp-1);
+  /* The row gap and the padding leave room for the tick or cross under each
+     place, kept there whether or not a check has been made, so the board does
+     not jump the first time one appears. */
+  gap: 44px var(--sp-1);
   align-items: end;
-  padding: 0 var(--sp-2);
+  padding: 0 var(--sp-2) 34px;
   justify-items: center;
 }
 
@@ -6217,7 +6220,7 @@ button.imp-card:focus-visible { outline: 3px solid var(--focus-ring); outline-of
 .br-drawer__body {
   position: relative;
   height: 52px;
-  margin-top: var(--sp-2);
+  margin-top: 0;
   border-radius: var(--r-sm);
   background: linear-gradient(180deg, var(--br-metal-hi) 0%, var(--br-metal) 42%, var(--br-metal-edge) 100%);
   box-shadow:
@@ -6279,7 +6282,7 @@ button.imp-card:focus-visible { outline: 3px solid var(--focus-ring); outline-of
   align-items: flex-end;
   padding: var(--sp-2) var(--sp-1);
 }
-.br-slots--reveal { width: 100%; gap: var(--sp-3) var(--sp-1); }
+.br-slots--reveal { width: 100%; gap: var(--sp-3) var(--sp-1); padding-bottom: 0; }
 .br-slots--reveal .br-slot { min-height: 74px; aspect-ratio: 1 / 1.9; cursor: default; }
 
 .br-board.is-solved .br-drawer--solve { transform: translateY(-6px); transition: transform 400ms var(--ease); }
@@ -6360,76 +6363,35 @@ button.imp-card:focus-visible { outline: 3px solid var(--focus-ring); outline-of
 }
 .br-actions .btn { min-height: var(--tap-lg); }
 
-/* ---------- the attempt history ---------- */
+/* ---------- how the last check went ---------- */
 
-.br-history { display: grid; gap: var(--sp-2); }
-.br-history__title {
-  color: var(--br-muted);
-  font-size: var(--fs-sm);
-  font-weight: 800;
-  text-align: center;
-}
-.br-history__list {
-  display: grid;
-  gap: var(--sp-1);
-  max-height: 232px;
-  overflow-y: auto;
-  padding-right: var(--sp-1);
-}
-.br-attempt {
-  display: grid;
-  grid-template-columns: 26px 1fr auto;
-  align-items: center;
-  gap: var(--sp-2);
-  padding: var(--sp-1) var(--sp-2);
-  border: 0;
-  width: 100%;
-  text-align: left;
-  border-radius: var(--r-sm);
-  background: rgba(255, 255, 255, 0.07);
-  cursor: pointer;
-}
-.br-attempt__no {
-  color: var(--br-muted);
-  font-size: var(--fs-xs);
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-}
-.br-attempt__row { display: flex; gap: 2px; min-width: 0; }
-.br-chip { flex: 0 1 auto; width: 18px; height: 30px; min-width: 9px; }
-.br-chip img { width: 100%; height: 100%; object-fit: contain; }
-.br-attempt__counts { display: flex; gap: var(--sp-1); }
-.br-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 26px;
+/* A tick or a cross under each place, sitting below the shelf. The line of
+   words above says the same thing, so nothing here rests on colour. */
+.br-mark {
+  position: absolute;
+  left: 50%;
+  bottom: -30px;
+  transform: translateX(-50%);
+  width: 24px;
   height: 24px;
-  padding: 0 var(--sp-1);
-  border-radius: var(--r-pill);
-  font-weight: 900;
-  font-size: var(--fs-sm);
-  font-variant-numeric: tabular-nums;
-}
-.br-count--right { background: var(--br-good); color: var(--br-arena-deep); }
-.br-count--near { background: var(--br-near); color: var(--br-gold-ink); }
-.br-key {
-  display: flex;
-  gap: var(--sp-3);
-  justify-content: center;
-  color: var(--br-muted);
-  font-size: var(--fs-xs);
-  flex-wrap: wrap;
-}
-.br-key span { display: inline-flex; align-items: center; gap: var(--sp-1); }
-.br-key i {
-  width: 12px;
-  height: 12px;
   border-radius: 50%;
-  display: inline-block;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
 }
-.br-key i.right { background: var(--br-good); }
-.br-key i.near { background: var(--br-near); }
+.br-mark svg { width: 15px; height: 15px; }
+.br-mark.is-right { background: var(--br-good); color: var(--br-arena-deep); }
+.br-mark.is-wrong { background: var(--br-bad); color: var(--br-arena-deep); }
+
+.br-says {
+  text-align: center;
+  font-weight: 800;
+  font-size: var(--fs-md);
+  min-height: 1.5em;
+  color: var(--br-muted);
+}
+.br-says.is-some { color: var(--br-good); }
+.br-says.is-none { color: var(--br-text); }
 
 /* ---------- landing and the stage picker ---------- */
 
@@ -6484,9 +6446,9 @@ button.imp-card:focus-visible { outline: 3px solid var(--focus-ring); outline-of
   .br-arena { padding: var(--sp-3) var(--sp-2) var(--sp-4); }
   .br-bottle--tray { width: calc(var(--br-tray-size, 52px) - 6px); height: calc((var(--br-tray-size, 52px) - 6px) * 1.78); }
   .br-slot { min-height: 76px; }
+  .br-slots { gap: 40px var(--sp-1); }
   .br-flip { min-height: 100px; }
   .br-actions .btn { flex: 1 1 140px; }
-  .br-history__list { max-height: 190px; }
 }
 
 /* ---------- motion ---------- */

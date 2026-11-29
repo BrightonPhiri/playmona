@@ -1,10 +1,10 @@
 /* ============================================================
    PLAYMONA — games/bottleRecall.js
    Bottle Recall: a drawer holds a row of bottles in a secret order.
-   Fill the drawer above it, tap Check Order, and the only thing you
-   are told is how many bottles are in the right place and how many
-   are in the drawer but somewhere else. Work out the rest. The
-   hidden drawer turns round when you have it exactly right.
+   The tray holds exactly those bottles. Fill the drawer above it,
+   tap Check order, and each place is marked right or wrong — never
+   where a wrong one belongs. The hidden drawer turns round when you
+   have the whole row right.
 
    One visit plays many stages or a timed run; the flow lives in
    FF.BottleRecall.Screens.run and api.end fires once, on Done.
@@ -45,9 +45,9 @@ window.FF = window.FF || {};
     coverFocus: 'center 30%',
     howToPlay: [
       'A drawer under the counter holds bottles in a secret order. You never see it.',
-      'Fill the drawer on top: drag a bottle from the tray, or tap one and then tap a slot.',
-      'Tap Check order. You are told how many bottles are in the right place, and how many are in the drawer but in the wrong place — never which ones.',
-      'Change what you think is wrong and check again. Every check that is not right counts as a mistake.',
+      'The tray holds exactly those bottles. Fill the drawer on top: drag one over, or tap a bottle and then tap a place.',
+      'Tap Check order. A tick appears under every bottle in the right place, a cross under every one in the wrong place.',
+      'Move the crossed ones and check again. Every check that is not right counts as a mistake.',
       'Get the whole row right and the hidden drawer turns round. Fewer mistakes and less time earn more stars.'
     ],
     start: start
