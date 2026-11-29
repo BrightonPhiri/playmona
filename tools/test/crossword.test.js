@@ -219,7 +219,7 @@ test('crossword turns: a word scores for whoever solved it and passes the turn',
 const fs = require('fs');
 const pathMod = require('path');
 function loadGame() {
-  const FF = loadFF(['js/core.js', 'js/i18n.js', 'js/crossword/rules.js', 'js/crossword/cursor.js']);
+  const FF = loadFF(['js/core.js', 'js/i18n.js', 'js/crossword/rules.js', 'js/crossword/cursor.js', 'js/crossword/keyboard.js']);
   FF.__defs = [];
   FF.registerGame = function (def) { FF.__defs.push(def); };
   require('vm').runInContext(fs.readFileSync(pathMod.join(__dirname, '..', '..', 'js/games/crossword.js'), 'utf8'), FF.__sandbox, { filename: 'crossword.js' });
@@ -259,6 +259,80 @@ test('crossword: roomEndSummary names the winner, the team words and each player
   const coop = G.roomEndSummary({ rows: rows, winners: [], solved: true, answers: 'CAMEL' }, { play: 'coop', level: 'easy', checking: 'on' }, { uid: 'a', total: 6, nameOf: name });
   assertEqual(coop.headline, 'Solved together!');
   assertEqual(coop.note, '3 of 6 words solved');
+});
+
+/* One phone playing a run: no setup screen, the grid on the page. Reveal every letter with the
+   help button and the game finishes the puzzle itself. */
+function phone() {
+  const FF = loadGame();
+  FF.Settings = { get: function () { return false; } };
+  // The grid sizes itself off layout the stub document has none of.
+  FF.__sandbox.getComputedStyle = function () { return { fontSize: '16px', paddingTop: '0px', paddingBottom: '0px' }; };
+  FF.Audio = { play: function () {} };
+  FF.Nav = { focusFirst: function () {}, focus: function () {} };
+  FF.Players = { avatarEl: function () { return FF.ui.span('ava'); } };
+  FF.data = { crosswords: [P, Object.assign({}, P, { id: 'tst-e-002' })] };
+  FF.GameUI = Object.assign({}, FF.GameUI || {}, { setupOrReplay: function (a, o) { o.play({ level: 'easy', pack: 'animals', checking: 'on' }); } });
+  const root = FF.ui.div('root');
+  FF.__sandbox.document.body.appendChild(root);
+  const log = { ended: null };
+  const scores = {};
+  const api = {
+    def: FF.__defs[0],
+    config: { players: [{ id: 'p1', name: 'Ann' }], scorers: [{ id: 'p1', name: 'Ann' }], mode: 'solo' },
+    shell: { root: root, setTimer: function () {}, hideTimer: function () {}, updateScores: function () {}, setOnTick: function () {}, toast: function () {} },
+    ui: FF.ui, util: FF.util, audio: FF.Audio,
+    scoring: {
+      add: function (id, pts) { scores[id] = (scores[id] || 0) + pts; },
+      get: function (id) { return scores[id] || 0; },
+      results: function () { return { results: [{ id: 'p1', name: 'Ann', points: scores.p1 || 0 }], winnerId: 'p1' }; }
+    },
+    end: function (res) { log.ended = res; }
+  };
+  FF.__defs[0].start(api);
+  return { FF: FF, root: root, log: log };
+}
+
+function every(node, pred, out) {
+  out = out || [];
+  (node.children || []).forEach(function (c) { if (c && c.tagName) { if (pred(c)) out.push(c); every(c, pred, out); } });
+  return out;
+}
+function label(n) { return (n.textContent || '') + (n.children || []).map(label).join(' '); }
+function buttonSaying(root, re) { return every(root, function (c) { return c.tagName === 'BUTTON' && re.test(label(c)); })[0]; }
+
+/* A between-puzzle card is not an end screen: the run spans puzzles and run.solved counts them,
+   so one all-time leaderboard entry covers the whole run. */
+test('crossword: Next puzzle keeps one run going, and the run reports every puzzle solved', async function () {
+  const p = phone();
+  function solve() {
+    for (let i = 0; i < 300; i++) {
+      const letter = buttonSaying(p.root, /^ ?Letter /);
+      if (!letter) break;
+      letter.dispatch('click');
+    }
+  }
+  solve();
+  await new Promise(function (r) { setTimeout(r, 120); });
+  assertEqual(p.log.ended, null, 'the first puzzle does not end the run');
+  const next = buttonSaying(p.root, /Next puzzle/);
+  assert(next, 'the solve card offers Next puzzle');
+  next.dispatch('click');
+  solve();
+  await new Promise(function (r) { setTimeout(r, 120); });
+  assertEqual(p.log.ended, null, 'nor does the second');
+  buttonSaying(p.root, /See results/).dispatch('click');
+  assertEqual(p.log.ended && p.log.ended.quizCorrect, 2, 'a two-puzzle run reports both');
+  assertEqual(p.log.ended.quizAnswered, 2);
+  assertEqual(typeof p.log.ended.summary.panel.draw, 'function', 'the shared end screen ends the whole run');
+});
+
+test('crossword: a daily puzzle is the whole run, with no Next puzzle', function () {
+  const FF = loadGame();
+  const src = fs.readFileSync(pathMod.join(__dirname, '..', '..', 'js/games/crossword.js'), 'utf8');
+  assert(/var shared = fixed \|\| !!config\.sharedDeal;/.test(src), 'a fixed or shared deal is one puzzle');
+  assert(/if \(shared\) \{ end\(summary\); return; \}/.test(src), 'a shared deal goes straight to the end screen');
+  assert(FF, 'the game loads');
 });
 
 test('crossword: has its own setup and replays the saved one', function () {

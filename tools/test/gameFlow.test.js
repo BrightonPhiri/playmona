@@ -60,6 +60,27 @@ test('room results list everyone who played, even with 0 points and a late heart
   };
   const ranked = FF.GameFlow._rankRoomScores(rounds);
   assertEqual(ranked.map(function (r) { return r.uid + ':' + r.points; }).join(','), 'me:100,crew1:0');
+  assertEqual(ranked.map(function (r) { return !!r.isMe; }), [true, false], 'this phone’s own row is marked');
+});
+
+/* The end screen keys its "you" highlight off row.isMe. Room rows travel between devices in the
+   room's saved results, so the mark belongs to the phone that draws them, not the host that wrote them. */
+test('room results mark the row of whoever is looking, in teams too, and never a stale one', function () {
+  const FF = loadFF(['js/core.js', 'js/registry.js']);
+  FF.Room = { current: function () { return { uid: 'guest', meta: { mode: 'players' } }; } };
+  const fromHost = [{ uid: 'host', points: 9, isMe: true }, { uid: 'guest', points: 4 }];
+  assertEqual(FF.GameFlow._markMe(fromHost).map(function (r) { return !!r.isMe; }), [false, true], 'the host’s mark does not travel');
+
+  FF.Room = {
+    current: function () { return { uid: 'u2', meta: { mode: 'teams' } }; },
+    scorers: function () { return [{ id: 'red', players: ['u1'] }, { id: 'blue', players: ['u2', 'u3'] }]; }
+  };
+  assertEqual(FF.GameFlow._markMe([{ id: 'red', points: 9 }, { id: 'blue', points: 4 }]).map(function (r) { return !!r.isMe; }),
+    [false, true], 'a team row is mine when I am on that team');
+
+  FF.Room = { current: function () { return null; } };
+  assertEqual(FF.GameFlow._markMe([{ uid: 'a', isMe: true }])[0].isMe, undefined, 'no room, no mark');
+  assertEqual(FF.GameFlow._markMe(null), [], 'no rows is not a throw');
 });
 
 /* ---------------- One end screen (FF.EndScreen) ---------------- */

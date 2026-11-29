@@ -192,7 +192,9 @@ function findAll(node, cls, out) {
     assert(end && end.summary, 'the end carries a summary');
     assertEqual(end.quizAnswered, answered, 'only the answers this phone gave count');
     assertEqual(end.quizCorrect, right);
-    assertEqual(end.summary.headline.indexOf(right + ' of ' + answered) === 0, true, end.summary.headline);
+    // In a room the platform's headline names the winner; this phone's own line is the note.
+    assert(!end.summary.headline, 'the headline names the winner, not this phone');
+    assertEqual(end.summary.note.indexOf(right + ' of ' + answered) === 0, true, end.summary.note);
     assert(!end.summary.places, 'the room ranks the rows');
   });
 });

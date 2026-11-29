@@ -276,11 +276,13 @@ window.FF = window.FF || {};
     },
 
     /* A quiz game's per-player counts (c right, a played, fastest in seconds) in the shape quizPlayerParts reads,
-       with each player's best streak from the scoring record. Fastest becomes ms. */
+       with each player's best streak from the scoring record. Fastest becomes ms.
+       This runs inside a game's finish(), before api.end, so a scorer the game never counted
+       comes back as zeroes: a throw here would leave the player with no end screen at all. */
     quizStats: function (api, scorers, stats) {
       var out = {};
       scorers.forEach(function (e) {
-        var st = stats[e.id];
+        var st = (stats || {})[e.id] || { c: 0, a: 0, fastest: null };
         var rec = (api.scoring.record && api.scoring.record(e.id)) || {};
         out[e.id] = { right: st.c, played: st.a, best: rec.bestStreak, fastest: st.fastest == null ? null : st.fastest * 1000 };
       });

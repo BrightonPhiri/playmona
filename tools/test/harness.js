@@ -31,6 +31,12 @@ function makeDocument() {
         contains: function (c) { return !!this._set[c]; }
       },
       appendChild: function (c) { this.children.push(c); if (c) c.parentNode = this; return c; },
+      insertBefore: function (c, before) {
+        const i = this.children.indexOf(before);
+        this.children.splice(i === -1 ? this.children.length : i, 0, c);
+        if (c) c.parentNode = this;
+        return c;
+      },
       removeChild: function (c) {
         const i = this.children.indexOf(c);
         if (i !== -1) this.children.splice(i, 1);
@@ -46,6 +52,8 @@ function makeDocument() {
         if (i !== -1) list.splice(i, 1);
       },
       dispatch: function (t, ev) { (this._listeners[t] || []).slice().forEach(function (fn) { fn(ev || {}); }); },
+      getBoundingClientRect: function () { return { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 }; },
+      scrollIntoView: function () {},
       querySelector: function () { return null; },
       querySelectorAll: function () { return []; },
       focus: function () {},

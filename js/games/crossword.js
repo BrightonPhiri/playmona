@@ -656,6 +656,7 @@ window.FF = window.FF || {};
     // The daily puzzle is the same for everyone. Any other run gets a puzzle this device has not
     // seen yet; a run that may become a challenge records which one, so the friend gets it too.
     var fixed = !!config.daily || !!config.challenge;
+    var shared = fixed || !!config.sharedDeal;   // no "Next puzzle": one puzzle is the whole run
     var puzzle = fixedId ? FF.data.crosswords.filter(function (p) { return p.id === fixedId; })[0] : null;
     if (puzzle) cfg = R.sanitize({ level: puzzle.level, pack: puzzle.pack, checking: cfg.checking });
     else puzzle = R.pick(FF.data.crosswords, Object.assign({}, cfg, { sharedDeal: fixed }), seed, fixed ? null : seenIds());
@@ -966,7 +967,33 @@ window.FF = window.FF || {};
         cfg: cfg, pack: puzzle.pack, mode: mode, ms: ms, res: res, words: built.words.length, rows: rows,
         best: newBest ? { isNew: true } : { value: bestMap[bk] }
       });
-      setTimeout(function () { end(summary); }, animationsOn() ? 900 : 50);
+      setTimeout(function () {
+        if (shared) { end(summary); return; }
+        solveCard(summary);
+      }, animationsOn() ? 900 : 50);
+    }
+
+    /* Between puzzles, not the end: the run carries on so run.solved counts every puzzle and
+       one leaderboard entry covers the whole run. The shared end screen ends the run itself. */
+    function solveCard(summary) {
+      if (!f.root.isConnected) return;
+      var card = FF.ui.div('cw-pass');
+      var box = FF.ui.div('cw-pass__box');
+      box.appendChild(FF.ui.el('p', { class: 'cw-pass__title' }, t('cwSolved', 'Solved!')));
+      box.appendChild(FF.ui.el('p', { class: 'cw-note' }, t('cwRunSoFar', '{n} solved this run. Keep going, or see your results.', { n: FF.util.plural(run.solved, 'puzzle') })));
+      var next = btn('cw-btn cw-btn--go', t('cwNextPuzzle', 'Next puzzle'), 'next', function () {
+        api.audio.play('roundStart');
+        play(api, cfg, Math.floor(rand0() * 4294967296), run);
+      });
+      box.appendChild(next);
+      box.appendChild(btn('cw-btn cw-btn--ghost', t('seeResults', 'See results'), 'trophy', function () {
+        api.audio.play('click');
+        end(summary);
+      }));
+      card.appendChild(box);
+      f.root.appendChild(card);
+      if (animationsOn() && FF.Confetti) FF.Confetti.burst(80);
+      if (FF.Nav && FF.Nav.focus) setTimeout(function () { if (next.isConnected) FF.Nav.focus(next); }, 300);
     }
 
     function end(summary) {

@@ -82,6 +82,17 @@ test('gameUI: quizStats turns a game\'s per-player counts into the shape the end
   assertEqual(FF.GameUI.quizStats({ scoring: {} }, [{ id: 'a' }], { a: { c: 0, a: 0, fastest: null } }).a.best, undefined, 'a game with no record still works');
 });
 
+/* quizStats runs inside a game's finish(), after the run is over and before api.end. A throw in
+   there strands the player on the game screen with no end screen and no buttons, so a scorer the
+   game never counted must come back as zeroes. */
+test('gameUI: quizStats gives a scorer with no counts of its own zeroes, never a throw', function () {
+  const FF = boot();
+  const api = { scoring: { record: function () { return { bestStreak: 2 }; } } };
+  const out = FF.GameUI.quizStats(api, [{ id: 'a' }, { id: 'ghost' }], { a: { c: 1, a: 2, fastest: null } });
+  assertEqual(out.ghost, { right: 0, played: 0, best: 2, fastest: null });
+  assertEqual(FF.GameUI.quizStats(api, [{ id: 'a' }], null).a, { right: 0, played: 0, best: 2, fastest: null }, 'no counts at all is still safe');
+});
+
 test('gameUI: timerFor reads the host\'s lobby clock in a room and the game\'s setup outside one', function () {
   const FF = boot();
   const room = function (timer) { return { config: { room: true, timer: timer } }; };
