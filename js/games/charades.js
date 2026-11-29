@@ -281,11 +281,16 @@ window.FF = window.FF || {};
   /* ================= setup ================= */
 
   /* The rules' setup plus Play style: take turns (the default) or the TV display, with its own length. */
+  /* The TV length to start from: the platform's TV display timer, or the nearest length Charades offers. */
+  function tvDefault() {
+    var want = Number(FF.Settings && FF.Settings.get && FF.Settings.get('displaySeconds')) || 60;
+    return TV_SECONDS.reduce(function (best, n) { return Math.abs(n - want) < Math.abs(best - want) ? n : best; }, TV_SECONDS[0]);
+  }
   function sanitizeSetup(s) {
     var base = R.sanitize(s, deckIds());
     var raw = s && typeof s === 'object' ? s : {};
     base.style = raw.style === 'display' ? 'display' : 'turns';
-    base.tvSeconds = TV_SECONDS.indexOf(Number(raw.tvSeconds)) !== -1 ? Number(raw.tvSeconds) : 120;
+    base.tvSeconds = TV_SECONDS.indexOf(Number(raw.tvSeconds)) !== -1 ? Number(raw.tvSeconds) : tvDefault();
     return base;
   }
   /* Whether the setup plays the standard rules; the TV display is a way to play, not a rule change. */
@@ -360,7 +365,10 @@ window.FF = window.FF || {};
     foot.appendChild(button(t('chrSignalsShort', 'Signals'), 'chr-btn--ghost', 'help', openSignals));
     var go = button(t('chrStart', 'Start the show'), 'chr-btn--go chr-btn--big', 'mask', function () {
       var cfg = sanitizeSetup(c);
-      try { store().set(SETUP_KEY, cfg); } catch (e) { /* storage full */ }
+      var saved = sanitizeSetup(c);
+      // A TV length left at the default is not saved, so it keeps following the platform's TV display timer.
+      if (saved.tvSeconds === tvDefault()) delete saved.tvSeconds;
+      try { store().set(SETUP_KEY, saved); } catch (e) { /* storage full */ }
       api.audio.play('roundStart');
       onGo(cfg);
     });
@@ -399,6 +407,8 @@ window.FF = window.FF || {};
     return [{ id: 'p1', name: t('you', 'You'), avatar: null }];
   }
 
+  function guessedText(n) { return t('chrCardsGuessed', '{cards} guessed', { cards: FF.util.plural(n, 'card') }); }
+
   /* What the end screen shows (FF.EndScreen). Pure apart from the panel's draw.
      opts: { board: [{ id, name, points }] best first, stats: { actorId: { guessed, best, name } },
      log: [{ scorerId, entries: [{ card, got, twist }] }] one per turn, seconds } */
@@ -418,7 +428,7 @@ window.FF = window.FF || {};
     var s = {
       headline: tied.length > 1 ? t('chrTie', 'It’s a tie!')
         : board.length > 1 ? t('chrWins', '{name} wins!', { name: board[0].name || t('playerLabel', 'Player') })
-        : t('chrGroupScore', '{n} cards guessed', { n: top }),
+        : guessedText(top),
       stats: [
         { icon: 'check-circle', label: t('chrStatGuessed', 'Cards guessed'), value: String(guessed) },
         { icon: 'x-circle', label: t('chrStatPassed', 'Passed'), value: String(passed) },
@@ -432,7 +442,7 @@ window.FF = window.FF || {};
     }
     if (board.length > 1) {
       s.lines = {};
-      board.forEach(function (b) { s.lines[b.id] = t('chrGroupScore', '{n} cards guessed', { n: guessedBy[b.id] || 0 }); });
+      board.forEach(function (b) { s.lines[b.id] = guessedText(guessedBy[b.id] || 0); });
     }
     if (guessed + passed > 0) {
       s.panel = {
@@ -851,6 +861,8 @@ window.FF = window.FF || {};
     displayStart: function (api) { displayStart(api); },
     start: function (api) {
       if (!decks().length || !R) { api.fail ? api.fail('No charades cards') : null; return; }
+      // Daily and friend-challenge runs play the standard settings with no setup screen.
+      if (api.config.daily || api.config.challenge) { play(api, R.STANDARD); return; }
       FF.GameUI.setupOrReplay(api, {
         key: SETUP_KEY, sanitize: sanitizeSetup,
         show: function (go) { setupScreen(api, go); },
@@ -861,6 +873,7 @@ window.FF = window.FF || {};
             // The TV display chosen in the setup: the shell and the end screen treat the run as a TV session.
             api.config.variation = 'display';
             api.config.displaySeconds = cfg.tvSeconds;
+            if (cfg.tvSeconds !== tvDefault()) api.config.customRules = true;
             api.shell.displayMode = true;
             api.shell.scoreBar.classList.add('hidden');
             api.shell.updateScores();

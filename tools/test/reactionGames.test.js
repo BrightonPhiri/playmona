@@ -31,3 +31,9 @@ test('quickTap: no results screen of its own is left behind', () => {
   assert(src.indexOf('function finalScreen') === -1 && src.indexOf('qt-podium') === -1 && src.indexOf('qt-step') === -1, 'old results code is gone');
   assert(!/def\.setup|setup:\s*true/.test(src), 'Quick Tap stays without a setup screen');
 });
+
+test('quickTap: the online end gives every player a line, not only this phone', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', '..', 'js/games/reactionGames.js'), 'utf8');
+  assert(src.indexOf('summary: entries.length ? endSummary(entries)') !== -1, "the room end passes every racer's entry");
+  assert(src.indexOf('endSummary([mine])') === -1, 'not just this phone');
+});

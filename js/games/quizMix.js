@@ -557,9 +557,12 @@ window.FF = window.FF || {};
         var secs = (Date.now() - started) / 1000;
         var correct = idx === q.answer;
         if (race) {
-          // The race decides the round; a wrong answer only locks this device out.
+          // The race decides the round; one answer per round, then the options lock until it settles.
+          done = true;
+          btns.forEach(function (b, i) { b.disabled = true; if (i === idx) FF.GameUI.markOption(b, 'picked'); });
           tally(entity.id, q, correct, idx < 0 ? null : secs);   // this phone's own answers feed its end screen
           race.submit(idx, correct, Date.now() - started);
+          after.appendChild(FF.GameUI.feedback('info', t('bqLockedIn', 'Answer locked in. Waiting for everyone…')));
           return;
         }
         done = true;

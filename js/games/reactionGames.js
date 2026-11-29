@@ -796,9 +796,8 @@ window.FF = window.FF || {};
         var st = QT.stats(e.times);
         if (st.best != null && (fastest == null || st.best < fastest)) fastest = st.best;
       });
-      // The room ranks the rows and points; the summary is this phone's own rounds.
-      var mine = entries.filter(function (e) { return e.me; })[0];
-      api.end({ results: res.results, winnerId: res.winnerId, fastest: fastest == null ? null : fastest / 1000, summary: mine ? endSummary([mine]) : undefined });
+      // The room ranks the rows and points; the summary only adds each player's Best and Average line.
+      api.end({ results: res.results, winnerId: res.winnerId, fastest: fastest == null ? null : fastest / 1000, summary: entries.length ? endSummary(entries) : undefined });
     }
 
     round();
