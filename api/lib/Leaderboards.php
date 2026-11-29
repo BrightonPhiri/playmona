@@ -26,6 +26,7 @@ class Leaderboards
         'guessWho', 'familyQuiz',
         'quickTap',
         'guessIt', 'geoSpin', 'logoRush', 'sketchBack', 'sayWhat', 'wordShift',
+        'bottleRecall',
         'wordScramble', 'stacoend', 'wordChain', 'miniCrossword',
     ];
     public const REPEAT_DAYS = 14;

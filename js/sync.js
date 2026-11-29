@@ -18,7 +18,8 @@ window.FF = window.FF || {};
     'players', 'teams', 'favorites', 'recents', 'stats',
     'difficulty', 'length', 'timer', 'sound', 'music', 'volume', 'animations',
     'randomOrder', 'randomQuestions', 'displaySeconds', 'autoAdvanceMs',
-    'dailyLog', 'challenges', 'savedRooms', 'hidePhotoPublic', 'missionTrail'
+    'dailyLog', 'challenges', 'savedRooms', 'hidePhotoPublic', 'missionTrail',
+    'bottleRecall'
   ];
 
   // Keys whose two copies are combined instead of the newer one winning,
@@ -32,6 +33,13 @@ window.FF = window.FF || {};
         return FF.MissionTrail && FF.MissionTrail.Progress ? FF.MissionTrail.Progress.merge(local, remote) : null;
       },
       same: function (a, b) { return FF.MissionTrail.Progress.same(a, b); }
+    },
+    // Bottle Recall keeps each stage's best stars and each timed best (js/bottlerecall/progress.js).
+    bottleRecall: {
+      merge: function (local, remote) {
+        return FF.BottleRecall && FF.BottleRecall.Progress ? FF.BottleRecall.Progress.merge(local, remote) : null;
+      },
+      same: function (a, b) { return FF.BottleRecall.Progress.same(a, b); }
     }
   };
   var PUSH_DELAY = 1500;

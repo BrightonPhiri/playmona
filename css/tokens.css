@@ -132,6 +132,18 @@
   --srt-ne-tray: #222a6a; --srt-ne-tray-hi: #4552b8; --srt-ne-tray-deep: #0c1036;
   --srt-ne-c0: #ff3b5c; --srt-ne-c1: #3d8bff; --srt-ne-c2: #2bf08a; --srt-ne-c3: #ffe23d; --srt-ne-c4: #c04bff;
   --srt-ne-c5: #ff8a1f; --srt-ne-c6: #ff4fd8; --srt-ne-c7: #2eeeff; --srt-ne-c8: #b6ff3b; --srt-ne-c9: #f2f2ff;
+  /* Bottle Recall (js/games/bottleRecall.js): the cover's cellar, the same in
+     both themes — a deep violet room, white-silver drawers lit by a purple rim,
+     and gold for the stars. The bottles themselves are photographs, so nothing
+     here tints them. */
+  --br-arena: #150f3a; --br-arena-2: #2d1c66; --br-arena-deep: #0a0724;
+  --br-glow: #a86cff; --br-glow-soft: rgba(168, 108, 255, 0.45);
+  --br-text: #f6f3ff; --br-muted: #c5bbec;
+  --br-metal: #e9e7f4; --br-metal-hi: #ffffff; --br-metal-deep: #8e88ab;
+  --br-metal-edge: #cfcadf;
+  --br-hole: #5a5478; --br-hole-deep: #27223d;
+  --br-gold: #ffc83d; --br-gold-hi: #ffe98f; --br-gold-ink: #3b2600;
+  --br-good: #2ee86b; --br-near: #ffc83d; --br-bad: #ff5c7a;
   /* GeoSpin (js/games/geoSpin.js): an arcade night sky that is the same in both themes,
      as the cover: midnight navy, violet and electric-blue light, gold accents. */
   --gs-night: #060a2b; --gs-night-2: #111a5c; --gs-dusk: #2a1a6e; --gs-horizon: #8a3d8f;

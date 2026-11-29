@@ -27,6 +27,7 @@ window.FF = window.FF || {};
     'arrows-left-right': ico('<path d="M8 7l-5 5 5 5"/><path d="M3 12h18"/><path d="M16 7l5 5-5 5"/>'),
     'arrows-out': ico('<path d="M15 3h6v6"/><path d="M21 3l-7 7"/><path d="M9 3H3v6"/><path d="M3 3l7 7"/><path d="M15 21h6v-6"/><path d="M21 21l-7-7"/><path d="M9 21H3v-6"/><path d="M3 21l7-7"/>'),
     'binoculars': ico('<circle cx="7" cy="9" r="4"/><circle cx="17" cy="9" r="4"/><path d="M7 13v3a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2v-3"/><path d="M2 9h1M21 9h1M10 9h4"/>'),
+    'bottle': ico('<path d="M10 3h4v3.1a3 3 0 0 0 .62 1.83l.93 1.2A4 4 0 0 1 16.4 11.6V19a2 2 0 0 1-2 2H9.6a2 2 0 0 1-2-2v-7.4a4 4 0 0 1 .85-2.47l.93-1.2A3 3 0 0 0 10 6.1V3Z"/><path d="M7.6 13.2h8.8"/><path d="M9.6 3h4.8"/>'),
     'brain': ico('<path d="M12 4a2.5 2.5 0 0 0-2.5 2.5A3.5 3.5 0 0 0 6 10a3 3 0 0 0 0 6 3.5 3.5 0 0 0 3.5 3 2.5 2.5 0 0 0 5 0 3.5 3.5 0 0 0 3.5-3 3 3 0 0 0 0-6 3.5 3.5 0 0 0-3.5-3.5A2.5 2.5 0 0 0 12 4Z"/><path d="M9.5 10c-.5 1-.5 2 0 3M14.5 10c.5 1 .5 2 0 3"/>'),
     'buildings': ico('<rect x="4" y="4" width="7" height="16" rx="1"/><rect x="13" y="4" width="7" height="12" rx="1"/><path d="M6 8h3M6 12h3M6 16h3M15 8h3M15 12h3M2 20h20"/>'),
     'calculator': ico('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8"/><path d="M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/>'),
