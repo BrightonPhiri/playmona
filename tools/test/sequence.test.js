@@ -201,3 +201,16 @@ test('sequence: the time limit lives in its own setup', function () {
   FF.__defs[0].start({ config: {}, shell: {} });
   assertEqual([seen && seen.key, seen && seen.sanitize === S.sanitize], ['rememberSequence:setup', true]);
 });
+
+/* The four games that share this pattern (Stacoend, Number Rush, Blink & Remember and
+   Remember the Sequence) all used to stay quiet on a first-ever run. This game measures a best by
+   the longest sequence, not the points, so the first-run case beats 0 rather than a stored best.
+   results() is not exported, so this reads the bookkeeping. */
+test('sequence: a first run reports its personal best, unless it remembered nothing', function () {
+  const src = fs.readFileSync(path.join(ROOT, 'js/games/sequence.js'), 'utf8');
+  const sets = src.slice(src.indexOf('var bestsNow'), src.indexOf('api.end(', src.indexOf('var bestsNow')));
+  assert(sets.indexOf('if (r.st.longest > (had ? had.longest : 0)) bestsNow[r.who.id] = { isNew: true };') !== -1,
+    'a first run that remembered something marks a new best; a longest of 0 does not');
+  assert(sets.indexOf('if (had && r.st.longest') === -1, 'a first-ever best is no longer skipped');
+  assert(sets.indexOf('rsYourBest') !== -1, 'the older-best line is untouched');
+});

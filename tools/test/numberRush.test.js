@@ -237,3 +237,14 @@ test('numberRush: has its own setup and replays the saved one', function () {
   FF.__defs[0].start({ config: {}, shell: {} });
   assertEqual([seen && seen.key, seen && seen.sanitize === FF.NumberRush.sanitize], ['numberRush:setup', true]);
 });
+
+/* The four games that share this pattern (Stacoend, Number Rush, Blink & Remember and
+   Remember the Sequence) all used to stay quiet on a first-ever run, because only a run with a
+   best before it was marked new. results() is not exported, so this reads the bookkeeping. */
+test('numberRush: a first run reports its personal best, unless it reached nothing', function () {
+  const src = fs.readFileSync(path.join(ROOT, 'js/games/numberRush.js'), 'utf8');
+  const sets = src.slice(src.indexOf('var bestsNow'), src.indexOf('api.end(', src.indexOf('var bestsNow')));
+  assert(sets.indexOf('if (had || r.st.value > 0) bestsNow[r.who.id] = { isNew: true };') !== -1,
+    'a first run that reached a number marks a new best; one that reached nothing does not');
+  assert(sets.indexOf('if (had) bestsNow') === -1, 'a first-ever best is no longer skipped');
+});

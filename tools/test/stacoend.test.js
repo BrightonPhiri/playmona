@@ -237,11 +237,13 @@ test('stacoend: endSummary carries what the old results screen showed', function
   multi[1].place = 1;
   assertEqual(S.endSummary(cfg, plan, multi, {}).headline, 'It’s a tie!');
 
-  // A first-ever run sets the best, so the end screen says so rather than staying quiet.
+  // A first-ever run sets the best, so the end screen says so rather than staying quiet —
+  // but a run that scored nothing has no best to report.
   const src = fs.readFileSync(path.join(ROOT, 'js/games/stacoend.js'), 'utf8');
   const sets = src.slice(src.indexOf('var bestsNow'), src.indexOf('api.end(', src.indexOf('var bestsNow')));
-  assert(sets.indexOf('bestsNow[r.who.id] = { isNew: true };') !== -1 && sets.indexOf('if (had) bestsNow') === -1,
-    'a run that sets the best is marked as new, with or without a best before it');
+  assert(sets.indexOf('if (had || r.st.points > 0) bestsNow[r.who.id] = { isNew: true };') !== -1,
+    'a first run that scored marks a new best; one that scored nothing does not');
+  assert(sets.indexOf('if (had) bestsNow') === -1, 'a first-ever best is no longer skipped');
 });
 
 test('stacoend: has its own setup and replays the saved one', function () {
