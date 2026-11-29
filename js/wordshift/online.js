@@ -254,9 +254,7 @@ window.FF = window.FF || {};
       if (surf) { surf.stop(); surf = null; }
       built = null;
       var rows = (ws.result && ws.result.rows) || [];
-      var top = rows[0];
-      var meWon = !!top && top.uid === v.uid && !(rows[1] && rows[1].place === 1);
-      api.audio.play(meWon ? 'winner' : 'roundEnd');
+      // No sound of its own: the shared end screen plays 'winner' as it draws.
       finish(g.roomEndSummary(rows, ws.settings, { uid: v.uid, nameOf: function (uid) { return who(uid).name; } }));
     }
 

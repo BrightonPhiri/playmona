@@ -315,7 +315,7 @@ window.FF = window.FF || {};
           if (byTopic) FF.GameUI.breakdownRows(body, totals.topics, topicChip, topicName);
           if (learn) {
             if (byTopic) body.appendChild(FF.ui.el('h3', { class: 'end-panel__h' }, t('giToLearn', 'Pictures to learn')));
-            var list = FF.ui.el('ul', { class: 'end-learn end-learn--photos' });
+            var list = FF.ui.el('ul', { class: 'end-learn' });
             missed.slice(0, 12).forEach(function (item) {
               var li = FF.ui.el('li', {});
               var thumb = FF.ui.span('end-learn__thumb');

@@ -441,7 +441,8 @@ test('whatsMissing: Endless ends on how many pictures you reached, and passes th
   assertEqual(old.best, { text: 'Your best: 12 pictures' });
   const two = G.endSummary(cfg, { right: 5, played: 6 }, [{ id: 'a', name: 'Amy' }, { id: 'b', name: 'Ben' }],
     { a: st.me, b: { right: 1, played: 2, best: 1, reached: 4 } }, [], null);
-  assertEqual(two.headline, 'You reached 9 pictures');
+  // Several players: the one who actually got furthest, not "you".
+  assertEqual(two.headline, 'Amy reached 9 pictures');
   assertEqual(two.lines.b, '1/2 right · 4 pictures');
 });
 

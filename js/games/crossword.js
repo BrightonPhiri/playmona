@@ -345,7 +345,8 @@ window.FF = window.FF || {};
     else s.stats.push({ icon: 'star', label: t('points', 'Points'), value: String(o.res.points) });
     s.stats.push({ icon: 'star', label: t('cwStars', 'Stars'), value: o.res.stars + '/3' });
     if (o.best) {
-      s.best = o.best;
+      // A copy: this function is pure, so the caller's best is never written to.
+      s.best = { isNew: o.best.isNew, value: o.best.value };
       if (!o.best.isNew && o.best.value != null) s.best.text = t('cwYourBestTime', 'Your best time: {time}', { time: clock(o.best.value) });
     }
     if (o.rows && o.rows.length) s.panel = gridPanel(o.rows);

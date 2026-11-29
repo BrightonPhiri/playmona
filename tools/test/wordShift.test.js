@@ -262,6 +262,13 @@ function loadGame() {
   return FF;
 }
 
+test('wordShift: the online end leaves the winner sound to the shared end screen', function () {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'js/wordshift/online.js'), 'utf8');
+  const at = src.indexOf('roomEndSummary');
+  const body = src.slice(src.lastIndexOf('function showEnd', at), at);
+  assert(at > 0 && body.indexOf('api.audio.play') === -1, 'no sound of its own before finish(): ' + body);
+});
+
 test('wordShift: endSummary carries what the old end screen showed', function () {
   const FF = loadGame();
   const G = FF.WordShiftGame;

@@ -428,7 +428,9 @@ window.FF = window.FF || {};
     var s = {
       headline: tied.length > 1 ? t('chrTie', 'It’s a tie!')
         : board.length > 1 ? t('chrWins', '{name} wins!', { name: board[0].name || t('playerLabel', 'Player') })
-        : guessedText(top),
+        // Solo: the cards guessed, the same number the tile below shows. With twists on a card
+        // is worth two points, so the points are not the count.
+        : guessedText(guessed),
       stats: [
         { icon: 'check-circle', label: t('chrStatGuessed', 'Cards guessed'), value: String(guessed) },
         { icon: 'x-circle', label: t('chrStatPassed', 'Passed'), value: String(passed) },
@@ -438,7 +440,7 @@ window.FF = window.FF || {};
     var bestId = null;
     Object.keys(stats).forEach(function (id) { if (!bestId || stats[id].best > stats[bestId].best) bestId = id; });
     if (bestId && stats[bestId].best > 0) {
-      s.note = t('chrBestActor', 'Best actor: {name}, {n} cards in {s} seconds', { name: stats[bestId].name || t('playerLabel', 'Player'), n: stats[bestId].best, s: opts.seconds });
+      s.note = t('chrBestActor', 'Best actor: {name}, {n} in {s} seconds', { name: stats[bestId].name || t('playerLabel', 'Player'), n: FF.util.plural(stats[bestId].best, 'card'), s: opts.seconds });
     }
     if (board.length > 1) {
       s.lines = {};

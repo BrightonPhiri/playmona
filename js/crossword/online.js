@@ -449,12 +449,8 @@ window.FF = window.FF || {};
     // The referee's result goes straight to the shared end screen; the ranked rows come from the room.
     function resultCard(v) {
       if (ended || !f.root.isConnected) return;
-      var res = v.result;
-      var winners = res.winners || [];
-      var isCoop = v.settings.play === 'coop';
-      var meWon = winners.indexOf(client.uid) >= 0 && !res.draw;
-      api.audio.play(meWon || (isCoop && res.solved) ? 'winner' : 'roundEnd');
-      finish(G.roomEndSummary(res, v.settings, { uid: client.uid, total: v.total, nameOf: function (uid) { return who(uid).name; } }));
+      // No sound of its own: the shared end screen plays 'winner' as it draws.
+      finish(G.roomEndSummary(v.result, v.settings, { uid: client.uid, total: v.total, nameOf: function (uid) { return who(uid).name; } }));
     }
 
     function render() {

@@ -535,9 +535,16 @@ window.FF = window.FF || {};
     var s = {};
     var solo = scorers.length === 1;
     if (endless) {
+      // The furthest anyone got. With several players that is not "you", so it names them.
       var reached = 0;
-      scorers.forEach(function (e) { reached = Math.max(reached, (stats[e.id] || {}).reached || 0); });
-      s.headline = t('wmRecapEndless', 'You reached {n} pictures', { n: reached });
+      var furthest = scorers[0] || null;
+      scorers.forEach(function (e) {
+        var n = (stats[e.id] || {}).reached || 0;
+        if (n > reached) { reached = n; furthest = e; }
+      });
+      s.headline = solo || !furthest
+        ? t('wmRecapEndless', 'You reached {n} pictures', { n: reached })
+        : t('wmRecapEndlessWho', '{name} reached {n} pictures', { name: furthest.name || t('playerLabel', 'Player'), n: reached });
       if (best && best.isNew) s.best = { isNew: true };
       else if (best && best.value != null) s.best = { text: t('wmBestN', 'Your best: {n} pictures', { n: best.value }) };
     } else {

@@ -315,7 +315,7 @@ test('charades: endSummary carries what the old podium showed', function () {
   const s = G.endSummary({ board: board, stats: stats, log: log, seconds: 60 });
   assertEqual(s.headline, 'Team B wins!');
   assertEqual(s.stats.map((x) => x.label + '=' + x.value), ['Cards guessed=2', 'Passed=1', 'Turns=2']);
-  assertEqual(s.note, 'Best actor: Ama, 1 cards in 60 seconds');
+  assertEqual(s.note, 'Best actor: Ama, 1 card in 60 seconds');
   assertEqual(s.lines, { B: '1 card guessed', A: '1 card guessed' });
   assertEqual([s.panel.title, typeof s.panel.draw], ['Your cards', 'function']);
   assert(!s.rounds && !s.places, 'the room never ranks a pass-and-play summary');
@@ -323,7 +323,7 @@ test('charades: endSummary carries what the old podium showed', function () {
   assertEqual(tie.headline, 'It’s a tie!');
   assert(!tie.panel && !tie.note, 'no cards, no best actor: nothing to add');
   const solo = G.endSummary({ board: [{ id: 'p1', name: 'You', points: 7 }], stats: {}, log: log.slice(0, 1), seconds: 30 });
-  assertEqual(solo.headline, '7 cards guessed');
+  assertEqual(solo.headline, '1 card guessed', 'the headline counts cards, not points');
   assert(!solo.lines, 'one player has no per-player lines');
   const body = FF.ui.div('');
   s.panel.draw(body);

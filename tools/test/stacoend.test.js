@@ -219,7 +219,9 @@ test('stacoend: endSummary carries what the old results screen showed', function
   assertEqual(s.stats.map(function (x) { return x.value; }), ['5', '83%', '1', 'BRINGING', '2']);
   assertEqual(s.best, { isNew: true });
   assertEqual(s.rounds.length, 2);
-  assertEqual([s.rounds[0].label, s.rounds[0].note, s.rounds[0].points], [S.shortText(BR), '3 words', 20]);
+  // The short text alone does not say which kind of round it was.
+  assertEqual([s.rounds[0].label, s.rounds[0].note, s.rounds[0].points], [S.kindLabel(BR.kind) + ' · ' + S.shortText(BR), '3 words', 20]);
+  assert(/^(Start|Contain|End|Start and end) /.test(s.rounds[0].label), 'every round row is labelled: ' + s.rounds[0].label);
   assertEqual(S.endSummary(cfg, plan, [Object.assign({}, solo[0], { st: Object.assign({}, solo[0].st, { words: 0 }) })], {}).headline, 'No words this time');
   assertEqual(S.endSummary(cfg, plan, solo, { me: { value: 44 } }).best, { value: 44 });
 
@@ -234,6 +236,12 @@ test('stacoend: endSummary carries what the old results screen showed', function
   assertEqual(m.stats, undefined);
   multi[1].place = 1;
   assertEqual(S.endSummary(cfg, plan, multi, {}).headline, 'It’s a tie!');
+
+  // A first-ever run sets the best, so the end screen says so rather than staying quiet.
+  const src = fs.readFileSync(path.join(ROOT, 'js/games/stacoend.js'), 'utf8');
+  const sets = src.slice(src.indexOf('var bestsNow'), src.indexOf('api.end(', src.indexOf('var bestsNow')));
+  assert(sets.indexOf('bestsNow[r.who.id] = { isNew: true };') !== -1 && sets.indexOf('if (had) bestsNow') === -1,
+    'a run that sets the best is marked as new, with or without a best before it');
 });
 
 test('stacoend: has its own setup and replays the saved one', function () {

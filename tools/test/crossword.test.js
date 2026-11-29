@@ -235,9 +235,11 @@ test('crossword: endSummary carries what the old finish screen showed', function
   assertEqual(s.stats.map((x) => x.label + '=' + x.value), ['Time=2:05', 'Points=16', 'Stars=3/3']);
   assertEqual(s.best, { isNew: true });
   assertEqual([typeof s.panel.draw, s.panel.title], ['function', 'Your grid']);
-  const slow = G.endSummary(Object.assign({ best: { value: 99000 } }, base));
+  const mine = { value: 99000 };
+  const slow = G.endSummary(Object.assign({ best: mine }, base));
   assertEqual(slow.best.value, 99000);
   assertEqual(slow.best.text, 'Your best time: 1:39');
+  assertEqual(mine.text, undefined, 'endSummary is pure: the caller’s best is not written to');
   const ex = G.endSummary(Object.assign({}, base, { cfg: { level: 'hard', pack: 'mixed', checking: 'expert' }, pack: 'mixed' }));
   assertEqual(ex.kicker, 'Mixed · Hard · Expert');
   const turn = G.endSummary(Object.assign({}, base, { mode: 'turn', words: 6 }));
@@ -325,6 +327,13 @@ test('crossword: Next puzzle keeps one run going, and the run reports every puzz
   assertEqual(p.log.ended && p.log.ended.quizCorrect, 2, 'a two-puzzle run reports both');
   assertEqual(p.log.ended.quizAnswered, 2);
   assertEqual(typeof p.log.ended.summary.panel.draw, 'function', 'the shared end screen ends the whole run');
+});
+
+test('crossword: the online end leaves the winner sound to the shared end screen', function () {
+  const src = fs.readFileSync(pathMod.join(__dirname, '..', '..', 'js/crossword/online.js'), 'utf8');
+  const at = src.indexOf('roomEndSummary');
+  const body = src.slice(src.lastIndexOf('function resultCard', at), at);
+  assert(at > 0 && body.indexOf('api.audio.play') === -1, 'no sound of its own before finish(): ' + body);
 });
 
 test('crossword: a daily puzzle is the whole run, with no Next puzzle', function () {
