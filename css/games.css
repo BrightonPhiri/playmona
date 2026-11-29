@@ -6057,3 +6057,453 @@ button.imp-card:focus-visible { outline: 3px solid var(--focus-ring); outline-of
   .mt-scene, .mt-thing.is-wrong, .mt-bag__item, .mt-search__ring, .mt-search__miss { animation: none; }
 }
 :root[data-reduce="1"] .mt-scene, :root[data-reduce="1"] .mt-thing.is-wrong, :root[data-reduce="1"] .mt-bag__item { animation: none; }
+
+/* ---------- Bottle Recall (js/games/bottleRecall.js) ----------
+   A violet cellar with two drawers, taken from the cover. The solving drawer on
+   top carries the slots; the hidden drawer below shows a question mark until the
+   order is right and then turns over. Bottles are photographs and are never
+   tinted, so every colour here belongs to the room, not to a bottle. A wide
+   board wraps onto two lines on a narrow phone: that is layout, and the counts
+   always cover the whole drawer. */
+
+.br-arena {
+  background:
+    radial-gradient(120% 80% at 50% 0%, var(--br-arena-2) 0%, var(--br-arena) 55%, var(--br-arena-deep) 100%);
+  border-radius: var(--r-lg);
+  padding: var(--sp-4) var(--sp-3) var(--sp-5);
+  color: var(--br-text);
+  display: grid;
+  gap: var(--sp-4);
+  box-shadow: var(--shadow-2);
+}
+
+/* ---------- the strip above the drawers ---------- */
+
+.br-hud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  justify-content: center;
+  align-items: center;
+}
+.br-hud__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: 32px;
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.10);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: var(--br-text);
+  font-weight: 700;
+  font-size: var(--fs-sm);
+}
+.br-hud__pill b { font-variant-numeric: tabular-nums; }
+.br-hud__pill--warn { background: var(--br-bad); border-color: transparent; color: var(--br-arena-deep); }
+.br-hud__pill--gold { background: var(--br-gold); border-color: transparent; color: var(--br-gold-ink); }
+
+/* ---------- the drawers ---------- */
+
+.br-board { display: grid; gap: var(--sp-4); }
+.br-drawers { display: grid; gap: var(--sp-3); }
+.br-drawer { position: relative; }
+
+.br-slots {
+  display: grid;
+  grid-template-columns: repeat(var(--br-cols, 4), minmax(0, 1fr));
+  gap: var(--sp-4) var(--sp-1);
+  align-items: end;
+  padding: 0 var(--sp-2);
+  justify-items: center;
+}
+
+.br-slot {
+  position: relative;
+  width: 100%;
+  max-width: 76px;
+  aspect-ratio: 1 / 2.1;
+  min-height: 86px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  display: block;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.br-slot:disabled { cursor: default; }
+/* Each slot carries its own piece of shelf, so a board that wraps onto two
+   lines has a shelf under both and nothing looks like it is floating. */
+.br-slot::after {
+  content: "";
+  position: absolute;
+  left: -3px;
+  right: -3px;
+  bottom: -5px;
+  height: 7px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--br-metal-hi) 0%, var(--br-metal) 55%, var(--br-metal-deep) 100%);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+}
+.br-slots--reveal .br-slot::after { display: none; }
+
+.br-slot__ghost {
+  position: absolute;
+  left: 7%;
+  right: 7%;
+  top: 4%;
+  bottom: 9%;
+  border: 2px dashed rgba(255, 255, 255, 0.3);
+  border-radius: 46% 46% 18% 18% / 26% 26% 10% 10%;
+  background: rgba(255, 255, 255, 0.055);
+  display: grid;
+  place-items: center;
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+.br-slot__num {
+  color: var(--br-muted);
+  font-weight: 900;
+  font-size: var(--fs-md);
+  opacity: 0.75;
+}
+.br-slot.is-filled .br-slot__ghost { display: none; }
+.br-slot.is-target .br-slot__ghost {
+  border-color: var(--br-glow);
+  background: var(--br-glow-soft);
+}
+.br-slot.is-over .br-slot__ghost {
+  border-color: var(--br-gold);
+  border-style: solid;
+  background: rgba(255, 200, 61, 0.22);
+}
+
+.br-slot__hole {
+  position: absolute;
+  left: 14%;
+  right: 14%;
+  bottom: 0;
+  height: 13%;
+  border-radius: 50%;
+  background: radial-gradient(60% 100% at 50% 30%, var(--br-hole-deep) 0%, var(--br-hole) 100%);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+.br-slot__bottle {
+  position: absolute;
+  inset: 0 0 6% 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.br-bottle__img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: bottom center;
+  pointer-events: none;
+  user-select: none;
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.45));
+}
+
+.br-slot.is-target .br-slot__hole {
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.5), 0 0 0 3px var(--br-glow);
+}
+.br-slot.is-over .br-slot__hole {
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.5), 0 0 0 4px var(--br-gold);
+}
+.br-slot.is-lifting { opacity: 0.35; }
+.br-slot:focus-visible { outline: 3px solid var(--br-gold); outline-offset: 2px; border-radius: var(--r-sm); }
+
+.br-drawer__body {
+  position: relative;
+  height: 52px;
+  margin-top: var(--sp-2);
+  border-radius: var(--r-sm);
+  background: linear-gradient(180deg, var(--br-metal-hi) 0%, var(--br-metal) 42%, var(--br-metal-edge) 100%);
+  box-shadow:
+    0 0 0 2px var(--br-metal-deep),
+    0 0 26px var(--br-glow-soft),
+    0 10px 20px rgba(0, 0, 0, 0.45);
+}
+.br-drawer__ridges {
+  position: absolute;
+  inset: 20% 8%;
+  border-radius: var(--r-xs);
+  background: repeating-linear-gradient(90deg, var(--br-metal-deep) 0 2px, transparent 2px 26px);
+  opacity: 0.35;
+}
+
+.br-drawer--hidden { perspective: 1200px; }
+.br-flip {
+  position: relative;
+  min-height: 118px;
+  transform-style: preserve-3d;
+  transition: transform 900ms var(--ease);
+}
+.br-board.is-open .br-flip { transform: rotateX(180deg); }
+.br-board.no-spin .br-flip { transition: none; }
+
+/* The back face sits in the flow, so the hidden drawer is exactly as tall as
+   the row it reveals — a twelve-slot board wraps onto two lines and the drawer
+   grows with it. The closed face lies on top of it. */
+.br-face {
+  border-radius: var(--r-md);
+  backface-visibility: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.br-face--front {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(180deg, var(--br-metal-hi) 0%, var(--br-metal) 50%, var(--br-metal-edge) 100%);
+  box-shadow:
+    0 0 0 2px var(--br-metal-deep),
+    0 0 30px var(--br-glow-soft),
+    inset 0 -6px 14px rgba(0, 0, 0, 0.12);
+}
+.br-face__mark {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  color: var(--br-metal-deep);
+}
+.br-face__mark svg { width: 100%; height: 100%; }
+.br-face--back {
+  position: relative;
+  min-height: inherit;
+  transform: rotateX(180deg);
+  background: linear-gradient(180deg, var(--br-arena-deep) 0%, var(--br-hole) 100%);
+  box-shadow: 0 0 0 2px var(--br-metal-deep), 0 0 34px var(--br-glow);
+  align-items: flex-end;
+  padding: var(--sp-2) var(--sp-1);
+}
+.br-slots--reveal { width: 100%; gap: var(--sp-3) var(--sp-1); }
+.br-slots--reveal .br-slot { min-height: 74px; aspect-ratio: 1 / 1.9; cursor: default; }
+
+.br-board.is-solved .br-drawer--solve { transform: translateY(-6px); transition: transform 400ms var(--ease); }
+
+/* ---------- the tray ---------- */
+
+.br-tray {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-2);
+  border-radius: var(--r-md);
+  background: rgba(0, 0, 0, 0.28);
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.4);
+}
+.br-bottle--tray {
+  width: var(--br-tray-size, 52px);
+  height: calc(var(--br-tray-size, 52px) * 1.78);
+  min-height: 44px;
+  padding: var(--sp-1);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.07);
+  cursor: pointer;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+.br-bottle--tray:hover:not(:disabled) { background: rgba(255, 255, 255, 0.16); }
+.br-bottle--tray.is-picked {
+  background: var(--br-glow-soft);
+  box-shadow: 0 0 0 3px var(--br-glow);
+  transform: translateY(-4px);
+}
+.br-bottle--tray.is-used { opacity: 0.18; cursor: default; }
+.br-bottle--tray:focus-visible { outline: 3px solid var(--br-gold); outline-offset: 2px; }
+
+/* ---------- dragging, and hold to enlarge ---------- */
+
+.br-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 68px;
+  height: 112px;
+  pointer-events: none;
+  z-index: var(--z-overlay);
+  filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.5));
+}
+.br-board.is-dragging { cursor: grabbing; }
+
+.br-zoom {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: var(--z-dialog);
+  display: grid;
+  justify-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-4) var(--sp-5);
+  border-radius: var(--r-lg);
+  background: var(--br-arena);
+  box-shadow: 0 0 0 2px var(--br-glow), var(--shadow-3);
+  pointer-events: none;
+}
+.br-zoom__img { width: 110px; height: 210px; }
+.br-zoom__name { color: var(--br-text); font-weight: 800; }
+
+/* ---------- actions ---------- */
+
+.br-actions {
+  display: flex;
+  gap: var(--sp-2);
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.br-actions .btn { min-height: var(--tap-lg); }
+
+/* ---------- the attempt history ---------- */
+
+.br-history { display: grid; gap: var(--sp-2); }
+.br-history__title {
+  color: var(--br-muted);
+  font-size: var(--fs-sm);
+  font-weight: 800;
+  text-align: center;
+}
+.br-history__list {
+  display: grid;
+  gap: var(--sp-1);
+  max-height: 232px;
+  overflow-y: auto;
+  padding-right: var(--sp-1);
+}
+.br-attempt {
+  display: grid;
+  grid-template-columns: 26px 1fr auto;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+  border: 0;
+  width: 100%;
+  text-align: left;
+  border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.07);
+  cursor: pointer;
+}
+.br-attempt__no {
+  color: var(--br-muted);
+  font-size: var(--fs-xs);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.br-attempt__row { display: flex; gap: 2px; min-width: 0; }
+.br-chip { flex: 0 1 auto; width: 18px; height: 30px; min-width: 9px; }
+.br-chip img { width: 100%; height: 100%; object-fit: contain; }
+.br-attempt__counts { display: flex; gap: var(--sp-1); }
+.br-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 var(--sp-1);
+  border-radius: var(--r-pill);
+  font-weight: 900;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.br-count--right { background: var(--br-good); color: var(--br-arena-deep); }
+.br-count--near { background: var(--br-near); color: var(--br-gold-ink); }
+.br-key {
+  display: flex;
+  gap: var(--sp-3);
+  justify-content: center;
+  color: var(--br-muted);
+  font-size: var(--fs-xs);
+  flex-wrap: wrap;
+}
+.br-key span { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.br-key i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.br-key i.right { background: var(--br-good); }
+.br-key i.near { background: var(--br-near); }
+
+/* ---------- landing and the stage picker ---------- */
+
+.br-bands { display: grid; gap: var(--sp-5); }
+.br-band__name {
+  font-family: var(--font-display);
+  font-size: var(--fs-lg);
+  margin-bottom: var(--sp-2);
+}
+.br-band__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(62px, 1fr));
+  gap: var(--sp-2);
+}
+.br-stage {
+  position: relative;
+  min-height: 62px;
+  border-radius: var(--r-sm);
+  border: 2px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 900;
+  font-size: var(--fs-lg);
+  display: grid;
+  place-items: center;
+  gap: 2px;
+  cursor: pointer;
+}
+.br-stage.is-done { border-color: var(--br-gold); }
+.br-stage.is-open { border-color: var(--brand-purple); }
+.br-stage.is-locked { opacity: 0.45; cursor: default; }
+.br-stage__stars { display: flex; gap: 1px; color: var(--br-gold); line-height: 0; }
+.br-stage__stars svg { width: 11px; height: 11px; fill: currentColor; }
+.br-stage__stars .is-off { opacity: 0.3; }
+.br-stage__stars .is-off, .br-stage__stars .is-off svg { fill: none; }
+
+.br-stars--big { display: flex; justify-content: center; }
+.br-stars--big .br-stage__stars { gap: var(--sp-2); }
+.br-stars--big svg { width: 44px; height: 44px; }
+
+.br-summary {
+  display: flex;
+  justify-content: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+/* ---------- small screens ---------- */
+
+@media (max-width: 560px) {
+  .br-slots { grid-template-columns: repeat(var(--br-cols-narrow, 4), minmax(0, 1fr)); }
+  .br-arena { padding: var(--sp-3) var(--sp-2) var(--sp-4); }
+  .br-bottle--tray { width: calc(var(--br-tray-size, 52px) - 6px); height: calc((var(--br-tray-size, 52px) - 6px) * 1.78); }
+  .br-slot { min-height: 76px; }
+  .br-flip { min-height: 100px; }
+  .br-actions .btn { flex: 1 1 140px; }
+  .br-history__list { max-height: 190px; }
+}
+
+/* ---------- motion ---------- */
+
+@keyframes br-pop { 0% { transform: translateY(-10px) scale(1.06); } 100% { transform: none; } }
+.br-pop .br-slot__bottle { animation: br-pop 220ms var(--ease); }
+
+@keyframes br-shake {
+  0%, 100% { transform: none; }
+  20% { transform: translateX(-7px); }
+  45% { transform: translateX(6px); }
+  70% { transform: translateX(-3px); }
+}
+.br-shake .br-drawer--solve { animation: br-shake 360ms var(--ease); }
+
+@media (prefers-reduced-motion: reduce) {
+  .br-flip { transition: none; }
+  .br-pop .br-slot__bottle,
+  .br-shake .br-drawer--solve { animation: none; }
+}

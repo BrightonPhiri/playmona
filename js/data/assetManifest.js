@@ -8,6 +8,7 @@ FF.AssetManifest = {
     "bibleVerseRush": "1b79d2f3",
     "bibleWhoAmI": "9d93644c",
     "blinkRemember": "962f5b00",
+    "bottleRecall": "abdcc172",
     "celebrationQuiz": "2bcfadfc",
     "charades": "410c931d",
     "familyQuiz": "398a13de",

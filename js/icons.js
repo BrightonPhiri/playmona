@@ -109,6 +109,7 @@ window.FF = window.FF || {};
   "spotDifference": "magnifying-glass",
   "hiddenObject": "binoculars",
   "missionTrail": "map-trifold",
+  "bottleRecall": "bottle",
   "imposters": "detective",
   "wordFlow": "pencil",
   "guessIt": "images",

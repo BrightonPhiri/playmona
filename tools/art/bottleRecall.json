@@ -1,0 +1,249 @@
+{
+  "game": "bottleRecall",
+  "prompts": "docs/art/bottleRecall-prompts.md",
+  "source": "assets/playmona_assets/bottle-recall",
+  "ids": [],
+  "sets": [],
+  "focus": {},
+  "cover": {
+    "from": "cover.png",
+    "to": "assets/images/covers/bottleRecall.webp",
+    "size": [
+      1086,
+      1448
+    ],
+    "max_kb": 240,
+    "focus": [
+      0.5,
+      0.28
+    ]
+  },
+  "cards": {
+    "to": "assets/images/games/bottleRecall/bottles/{id}.webp",
+    "size": 256,
+    "max_kb": 20,
+    "cols": 6,
+    "rows": 1
+  },
+  "sheets": [
+    {
+      "file": "Six PlayMona Bottles in Colorful Row.png",
+      "title": "Bright bottles",
+      "cols": 6,
+      "rows": 1,
+      "fit": "trim",
+      "size": 256,
+      "max_kb": 20,
+      "items": [
+        [
+          "blue",
+          "deep blue bottle, red cap"
+        ],
+        [
+          "green",
+          "grass green bottle, red cap"
+        ],
+        [
+          "orange",
+          "orange bottle, red cap"
+        ],
+        [
+          "purple",
+          "purple bottle, red cap"
+        ],
+        [
+          "yellow",
+          "yellow bottle, red cap"
+        ],
+        [
+          "pink",
+          "hot pink bottle, red cap"
+        ]
+      ],
+      "crops": {
+        "blue": [
+          114,
+          0,
+          396,
+          724
+        ],
+        "green": [
+          461,
+          0,
+          739,
+          724
+        ],
+        "orange": [
+          794,
+          0,
+          1076,
+          724
+        ],
+        "purple": [
+          1125,
+          0,
+          1410,
+          724
+        ],
+        "yellow": [
+          1460,
+          0,
+          1739,
+          724
+        ],
+        "pink": [
+          1792,
+          0,
+          2071,
+          724
+        ]
+      }
+    },
+    {
+      "file": "Six PlayMona Bottles in Colorful Row2.png",
+      "title": "Cool and dark bottles",
+      "cols": 6,
+      "rows": 1,
+      "fit": "trim",
+      "size": 256,
+      "max_kb": 20,
+      "items": [
+        [
+          "sky",
+          "light sky blue bottle, red cap"
+        ],
+        [
+          "teal",
+          "dark teal bottle, red cap"
+        ],
+        [
+          "red",
+          "bright red bottle, red cap"
+        ],
+        [
+          "black",
+          "black cola bottle, red cap"
+        ],
+        [
+          "lime",
+          "lime green bottle, red cap"
+        ],
+        [
+          "amber",
+          "amber gold bottle, red cap"
+        ]
+      ],
+      "crops": {
+        "sky": [
+          116,
+          0,
+          401,
+          724
+        ],
+        "teal": [
+          460,
+          0,
+          742,
+          724
+        ],
+        "red": [
+          794,
+          0,
+          1079,
+          724
+        ],
+        "black": [
+          1126,
+          0,
+          1413,
+          724
+        ],
+        "lime": [
+          1459,
+          0,
+          1744,
+          724
+        ],
+        "amber": [
+          1788,
+          0,
+          2072,
+          724
+        ]
+      }
+    },
+    {
+      "file": "PlayMona Rainbow Bottle Collection3.png",
+      "title": "Soft and earthy bottles",
+      "cols": 6,
+      "rows": 1,
+      "fit": "trim",
+      "size": 256,
+      "max_kb": 20,
+      "items": [
+        [
+          "white",
+          "milky white bottle, red cap"
+        ],
+        [
+          "silver",
+          "grey silver bottle, red cap"
+        ],
+        [
+          "brown",
+          "brown bottle, red cap"
+        ],
+        [
+          "magenta",
+          "magenta bottle, red cap"
+        ],
+        [
+          "mint",
+          "mint turquoise bottle, red cap"
+        ],
+        [
+          "olive",
+          "olive green bottle, red cap"
+        ]
+      ],
+      "crops": {
+        "white": [
+          110,
+          0,
+          409,
+          724
+        ],
+        "silver": [
+          448,
+          0,
+          746,
+          724
+        ],
+        "brown": [
+          779,
+          0,
+          1079,
+          724
+        ],
+        "magenta": [
+          1099,
+          0,
+          1398,
+          724
+        ],
+        "mint": [
+          1424,
+          0,
+          1721,
+          724
+        ],
+        "olive": [
+          1746,
+          0,
+          2045,
+          724
+        ]
+      }
+    }
+  ]
+}

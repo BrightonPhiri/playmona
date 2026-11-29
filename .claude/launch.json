@@ -4,8 +4,11 @@
     {
       "name": "familyfun",
       "runtimeExecutable": "node",
-      "runtimeArgs": ["tools/serve.js", "8960"],
-      "port": 8960
+      "runtimeArgs": [
+        "tools/serve.js",
+        "8974"
+      ],
+      "port": 8974
     }
   ]
 }

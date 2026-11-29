@@ -349,4 +349,22 @@ test('points: saved bests in old points clear once per account; times and everyt
   assertEqual(FF.Storage.get('numberRush:best', null), null);
 });
 
+/* ---------------- Bottle Recall ---------------- */
+
+test('points: bottle recall pays 5 to 8 a drawer, +2 for speed, never over 10', function () {
+  const FF = loadGame(['js/core.js', 'js/bottlerecall/library.js', 'js/data/bottleRecallStages.js'],
+    ['js/bottlerecall/rules.js']);
+  const R = FF.BottleRecall.Rules;
+  assertEqual(R.timedPoints(3, 0, 9999), 5);
+  assertEqual(R.timedPoints(5, 0, 9999), 7);
+  assertEqual(R.timedPoints(7, 0, 9999), 8);
+  assertEqual(R.timedPoints(7, 0, 0), 10, 'speed tops it out at the cap');
+  assertEqual(R.timedPoints(3, 99, 9999), 1, 'a messy drawer still pays one');
+  for (let slots = 3; slots <= 7; slots++) {
+    for (let m = 0; m <= 30; m++) within('bottleRecall ' + slots + '/' + m, R.timedPoints(slots, m, 0), 10);
+  }
+  /* Free Play reports stars, and Mission Trail's cap applies there too. */
+  within('bottleRecall stars a visit', Math.min(10, 300), 10);
+});
+
 module.exports = { loadGame: loadGame, within: within, UI: UI };

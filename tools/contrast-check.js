@@ -204,5 +204,17 @@ if (base['bs-arena']) {
   ['bs-red', 'bs-blue', 'bs-green', 'bs-yellow', 'bs-purple', 'bs-good', 'bs-bad', 'bs-gold'].forEach(function (c) { check(c + ' on arena', base[c], base['bs-arena'], 3); });
 }
 
+// Bottle Recall cellar: always dark, the same in both themes.
+if (base['br-arena']) {
+  console.log('\n== Bottle Recall cellar ==');
+  check('br text on arena', base['br-text'], base['br-arena'], 4.5);
+  check('br muted on arena', base['br-muted'], base['br-arena'], 4.5);
+  check('br text on the lit top', base['br-text'], base['br-arena-2'], 4.5);
+  check('br metal on arena', base['br-metal'], base['br-arena'], 3);
+  check('br count ink on right', base['br-arena-deep'], base['br-good'], 4.5);
+  check('br count ink on near', base['br-gold-ink'], base['br-near'], 4.5);
+  ['br-glow', 'br-good', 'br-near', 'br-bad', 'br-gold'].forEach(function (c) { check(c + ' on arena', base[c], base['br-arena'], 3); });
+}
+
 console.log('\n' + (failures ? failures + ' failing pair(s)' : 'All pairs pass WCAG AA.'));
 process.exit(failures ? 1 : 0);
