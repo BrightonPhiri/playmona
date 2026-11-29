@@ -244,13 +244,16 @@ window.FF = window.FF || {};
   }
 
   /* What the end screen shows (FF.EndScreen). Pure. totals: { c, a, topics: { id: { c, a } } };
-     stats[id] = { right, played, best, fastest (ms) }; verses: the questions whose verses came up. */
-  function endSummary(cfg, totals, scorers, stats, verses) {
+     stats[id] = { right, played, best, fastest (ms) }; verses: the questions whose verses came up.
+     room: in an online match the platform's headline names the winner, so this phone's own
+     line drops to the note rather than sitting above a podium someone else tops. */
+  function endSummary(cfg, totals, scorers, stats, verses, room) {
+    var mine = t('qmRecapTitle', '{c} of {a} right', { c: totals.c, a: totals.a });
     var s = {
-      headline: t('qmRecapTitle', '{c} of {a} right', { c: totals.c, a: totals.a }),
-      note: summary(cfg),
+      kicker: summary(cfg),
       ring: { value: totals.a ? totals.c / totals.a : 0, label: t('bqRecapRing', 'Right') }
     };
+    if (room) s.note = mine; else s.headline = mine;
     var parts = FF.GameUI.quizPlayerParts(scorers, stats);
     if (parts.stats) s.stats = parts.stats;
     if (parts.lines) s.lines = parts.lines;
@@ -842,7 +845,7 @@ window.FF = window.FF || {};
       api.shell.hideTimer();
       if (race) race.end();   // the room ranks the rows; the summary below is this phone's own game
       var quiz = FF.GameUI.quizStats(api, scorers, stats);
-      end(endSummary(cfg, totals, scorers, quiz, verses));
+      end(endSummary(cfg, totals, scorers, quiz, verses, !!race));
     }
 
     function end(summary) {

@@ -155,7 +155,7 @@ test('bible quiz: registered once, with the daily and challenge on standard rule
 /* ---------- one end screen, one settings screen ---------- */
 
 function loadGame() {
-  const F = loadFF(['js/core.js', 'js/i18n.js', 'js/gameUI.js', 'js/gameLength.js', 'js/data/bibleQuiz.js']);
+  const F = loadFF(['js/core.js', 'js/i18n.js', 'js/icons.js', 'js/gameUI.js', 'js/gameLength.js', 'js/data/bibleQuiz.js']);
   F.__defs = [];
   F.registerGame = function (def) { F.__defs.push(def); };
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/games/bibleQuiz.js'), 'utf8'), F.__sandbox, { filename: 'bibleQuiz.js' });
@@ -171,7 +171,7 @@ test('bibleQuiz: endSummary carries what the old results screen showed', functio
   const st = { me: { right: 7, played: 10, best: 4, fastest: 2300 } };
   const s = BQ.endSummary(BQ.STANDARD, totals, solo, st, [verse]);
   assertEqual(s.headline, '7 of 10 right');
-  assertEqual(s.note, BQ.summary(BQ.STANDARD));
+  assertEqual(s.kicker, BQ.summary(BQ.STANDARD));
   assertEqual(s.ring, { value: 0.7, label: 'Right' });
   assertEqual(s.stats.map(function (x) { return x.label + '=' + x.value; }), ['Best streak=4', 'Fastest=2.3 s']);
   assert(s.stats.length <= 3, 'a ring leaves room for three stats');
@@ -186,6 +186,14 @@ test('bibleQuiz: endSummary carries what the old results screen showed', functio
   assertEqual(two.lines.b, '2/5 right');
   assertEqual(two.panel.title, 'By topic', 'two topics, no verses');
   assertEqual(BQ.endSummary(BQ.STANDARD, { c: 5, a: 10, topics: { creation: { c: 5, a: 10 } } }, solo, st, [verse]).panel.title, 'Verses from this game', 'one topic is not a breakdown');
+  const body = F.ui.div('');
+  s.panel.draw(body);
+  assert(body.children.length > 0, 'the panel draws something');
+  // In a room the podium may be topped by someone else, so this phone's line is a note.
+  const room = BQ.endSummary(BQ.STANDARD, totals, solo, st, [verse], true);
+  assert(!room.headline, 'a room headline names the winner, not this phone');
+  assertEqual(room.note, '7 of 10 right');
+  assertEqual(room.kicker, BQ.summary(BQ.STANDARD));
 });
 
 test('bibleQuiz: replay plays the saved setup, with the length and time in it', function () {

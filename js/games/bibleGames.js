@@ -702,13 +702,16 @@ window.FF = window.FF || {};
   }
 
   /* What the end screen shows (FF.EndScreen), the same for the three games. Pure.
-     totals: { c, a }; stats[id] = { right, played, best, fastest (ms) }; panel: the game's own list, or null. */
-  function quizSummary(kicker, totals, scorers, stats, panel) {
+     totals: { c, a }; stats[id] = { right, played, best, fastest (ms) }; panel: the game's own list, or null.
+     room: in an online match the platform's headline names the winner, so this phone's own
+     line drops to the note rather than sitting above a podium someone else tops. */
+  function quizSummary(kicker, totals, scorers, stats, panel, room) {
+    var mine = t('qmRecapTitle', '{c} of {a} right', { c: totals.c, a: totals.a });
     var s = {
-      headline: t('qmRecapTitle', '{c} of {a} right', { c: totals.c, a: totals.a }),
       kicker: kicker,
       ring: { value: totals.a ? totals.c / totals.a : 0, label: t('bqRecapRing', 'Right') }
     };
+    if (room) s.note = mine; else s.headline = mine;
     var parts = FF.GameUI.quizPlayerParts(scorers, stats);
     if (parts.stats) s.stats = parts.stats;
     if (parts.lines) s.lines = parts.lines;
@@ -717,7 +720,7 @@ window.FF = window.FF || {};
   }
 
   /* met: [{ name, right, clue }] */
-  function whoEndSummary(totals, scorers, stats, met) {
+  function whoEndSummary(totals, scorers, stats, met, room) {
     return quizSummary(t('bwRecapKicker', 'Who Am I? recap'), totals, scorers, stats, !(met && met.length) ? null : {
       title: t('bwMet', 'People you met'),
       draw: function (body) {
@@ -731,11 +734,11 @@ window.FF = window.FF || {};
         });
         body.appendChild(ul);
       }
-    });
+    }, room);
   }
 
   /* learnt: [{ ref, text }] */
-  function verseEndSummary(totals, scorers, stats, learnt) {
+  function verseEndSummary(totals, scorers, stats, learnt, room) {
     return quizSummary(t('bvRecapKicker', 'Verse Rush recap'), totals, scorers, stats, !(learnt && learnt.length) ? null : {
       title: t('bqVersesMet', 'Verses from this game'),
       draw: function (body) {
@@ -743,7 +746,7 @@ window.FF = window.FF || {};
         learnt.forEach(function (q) { box.appendChild(verseCard({ ref: q.ref, text: q.text })); });
         body.appendChild(box);
       }
-    });
+    }, room);
   }
 
   /* byKind[kind] = { c, a }; a breakdown only when two or more kinds came up. */
@@ -1215,8 +1218,8 @@ window.FF = window.FF || {};
         stopClues();
         if (offSettle) offSettle();
         api.shell.hideTimer();
-        if (race) { race.end(); finishGame(api, totals); return; }
-        finishGame(api, totals, whoEndSummary(totals, scorers, FF.GameUI.quizStats(api, scorers, totals.stats), met));
+        if (race) race.end();   // the room ranks the rows; the summary below is this phone's own game
+        finishGame(api, totals, whoEndSummary(totals, scorers, FF.GameUI.quizStats(api, scorers, totals.stats), met, !!race));
       }
 
       render();
@@ -1646,8 +1649,8 @@ window.FF = window.FF || {};
         if (offSettle) offSettle();
         api.shell.hideTimer();
         api.shell.setOnTick(null);
-        if (race) { race.end(); finishGame(api, totals); return; }
-        finishGame(api, totals, verseEndSummary(totals, scorers, FF.GameUI.quizStats(api, scorers, totals.stats), learnt));
+        if (race) race.end();   // the room ranks the rows; the summary below is this phone's own game
+        finishGame(api, totals, verseEndSummary(totals, scorers, FF.GameUI.quizStats(api, scorers, totals.stats), learnt, !!race));
       }
 
       render();

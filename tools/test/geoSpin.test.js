@@ -445,7 +445,7 @@ test('geoSpin: endSummary carries what the old results screens showed', function
   const st = { me: { right: 7, played: 10, best: 4, fastest: 2300, streak: 0 } };
   const s = G.endSummary(cfg, { right: 7, played: 10 }, solo, st, ['fr', 'de']);
   assertEqual(s.headline, '7 of 10 countries spotted');
-  assertEqual(s.note, G.summary(cfg));
+  assertEqual(s.kicker, G.summary(cfg));
   assertEqual(s.ring, { value: 0.7, label: 'Spotted' });
   assertEqual(s.stats.map(function (x) { return x.label + '=' + x.value; }), ['Best streak=4', 'Fastest=2.3 s']);
   assert(s.stats.length <= 3, 'a ring leaves room for three stats');
@@ -458,6 +458,9 @@ test('geoSpin: endSummary carries what the old results screens showed', function
     { a: { right: 5, played: 5, best: 3, fastest: 1900 }, b: { right: 2, played: 5, best: 1, fastest: null } }, []);
   assertEqual(two.lines.a, '5/5 right · best streak 3 · fastest 1.9s');
   assertEqual(two.lines.b, '2/5 right');
+  const body = FF.ui.div('');
+  s.panel.draw(body);
+  assert(body.children.length > 0, 'the panel draws something');
 });
 
 test('geoSpin: the room ending sends only this game, never its own ranked rows', function () {

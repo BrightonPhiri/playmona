@@ -411,7 +411,7 @@ test('sayWhat: endSummary carries what the old results screens showed', function
   const solo = [{ id: 'me', name: 'Ben' }];
   const s = G.endSummary(cfg, { right: 6, played: 8 }, solo, { me: { right: 6, played: 8 } }, { me: 4 }, played);
   assertEqual(s.headline, '6 of 8 sayings filled');
-  assertEqual(s.note, G.summary(cfg));
+  assertEqual(s.kicker, G.summary(cfg));
   assertEqual(s.ring, { value: 0.75, label: 'Filled' });
   assertEqual(s.stats.map(function (x) { return x.label + '=' + x.value; }), ['Best streak=4']);
   assert(!s.lines, 'one player has no per-player lines');
@@ -422,6 +422,9 @@ test('sayWhat: endSummary carries what the old results screens showed', function
     { a: { right: 5, played: 5 }, b: { right: 2, played: 5 } }, { a: 3, b: 1 }, played);
   assertEqual(two.lines.a, '5/5 right · best streak 3');
   assertEqual(two.lines.b, '2/5 right');
+  const body = FF.ui.div('');
+  s.panel.draw(body);
+  assert(body.children.length > 0, 'the panel draws something');
 });
 
 test('sayWhat: the room ending sends only this game, never its own ranked rows', function () {
@@ -434,6 +437,11 @@ test('sayWhat: the room ending sends only this game, never its own ranked rows',
   assert(!s.ranked && !s.results && !s.scores, 'no ranked rows of its own');
   assertEqual(FF.SayWhatGame.roomSummary(rows, 10, 'b', who).headline, 'Amy wins the saying race!');
   assertEqual(FF.SayWhatGame.roomSummary([], 10, 'b', who).headline, 'Game over');
+  // This phone's own tiles sit under the room's places, the way a solo end screen shows them.
+  assertEqual(s.stats.map(function (x) { return x.label + '=' + x.value; }), ['Filled=8/10', 'Best streak=5']);
+  assertEqual(FF.SayWhatGame.roomSummary(rows, 10, 'b', who).stats.map(function (x) { return x.label + '=' + x.value; }), ['Filled=3/10'],
+    'a streak of 1 is not worth a tile');
+  assert(!FF.SayWhatGame.roomSummary(rows, 10, 'zz', who).stats, 'a phone with no row of its own gets no tiles');
 });
 
 test('sayWhat: has its own setup and replays the saved one', function () {

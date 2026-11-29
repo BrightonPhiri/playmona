@@ -28,10 +28,15 @@ test('letterRush: endSummary carries what the old results screen showed', () => 
   assertEqual([none.headline, none.stats[1].value], ['Warming up', '—']);
   const two = [{ id: 'a', name: 'Amy' }, { id: 'b', name: 'Ben' }];
   const m = FF.LetterRush.endSummary(two, { a: turn(['plane', 'plant', 'slate'], 12), b: turn(['plane'], 5) });
-  assertEqual(m.headline, 'How everyone did');
+  assert(!m.headline, 'several players: the platform names the winner, not a standings label');
   assertEqual(m.stats.map((x) => x.label + '=' + x.value), ['Most words=3', 'Best word=PLANE']);
   assertEqual(m.lines, { a: '3 words · best: PLANE', b: '1 word · best: PLANE' });
   assert(!m.places, 'the room ranks the rows, never the summary');
+  // In a room the podium may be topped by someone else, so this phone's rank is a note.
+  const room = FF.LetterRush.endSummary(solo, { me: turn(['plane', 'planets'], 21) }, true);
+  assert(!room.headline, 'a room headline names the winner, not this phone');
+  assertEqual(room.note, 'Amazing');
+  assertEqual(room.stats.map((x) => x.label + '=' + x.value), ['Words=2/4', 'Best word=PLANETS', 'Rush word=Found']);
 });
 
 test('letterRush: no results screen of its own is left behind', () => {

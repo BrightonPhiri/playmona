@@ -655,7 +655,7 @@ window.FF = window.FF || {};
     var s = {
       headline: cfg.mode === 'target' ? t('ncRecapTarget', '{c} of {a} targets hit', { c: totals.right, a: totals.played })
         : t('ncRecapTitle', '{c} of {a} right', { c: totals.right, a: totals.played }),
-      note: summary(cfg),
+      kicker: summary(cfg),
       ring: { value: totals.played ? totals.right / totals.played : 0, label: t('bqRecapRing', 'Right') }
     };
     var parts = FF.GameUI.quizPlayerParts(scorers, stats);

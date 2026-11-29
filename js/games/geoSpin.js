@@ -59,7 +59,7 @@ window.FF = window.FF || {};
   function endSummary(cfg, totals, scorers, stats, missed) {
     var s = {
       headline: t('gsRecapTitle', '{c} of {a} countries spotted', { c: totals.right, a: totals.played }),
-      note: summary(cfg),
+      kicker: summary(cfg),
       ring: { value: totals.played ? totals.right / totals.played : 0, label: t('gsRecapRing', 'Spotted') }
     };
     var parts = FF.GameUI.quizPlayerParts(scorers, stats);

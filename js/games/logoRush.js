@@ -99,7 +99,7 @@ window.FF = window.FF || {};
   function endSummary(cfg, totals, scorers, stats, missed) {
     var s = {
       headline: t('lgoRecapTitle', '{c} of {a} brands named', { c: totals.right, a: totals.played }),
-      note: summary(cfg),
+      kicker: summary(cfg),
       ring: { value: totals.played ? totals.right / totals.played : 0, label: t('lgoRecapRing', 'Named') }
     };
     var parts = FF.GameUI.quizPlayerParts(scorers, stats);

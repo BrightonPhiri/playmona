@@ -411,7 +411,7 @@ test('whatsMissing: endSummary carries what the old results screens showed', fun
   const st = { me: { right: 6, played: 8, best: 4, reached: 0 } };
   const s = G.endSummary(cfg, { right: 6, played: 8 }, solo, st, history, null);
   assertEqual(s.headline, '6 of 8 boards spotted');
-  assertEqual(s.note, G.summary(cfg));
+  assertEqual(s.kicker, G.summary(cfg));
   assertEqual(s.ring, { value: 0.75, label: 'Spotted' });
   assertEqual(s.stats.map(function (x) { return x.label + '=' + x.value; }), ['Best streak=4']);
   assert(s.stats.length <= 3, 'a ring leaves room for three stats');
@@ -452,7 +452,7 @@ test('whatsMissing: the room ending sends only this game, never its own ranked r
   const cfg = FF.WhatsMissingRules.STANDARD;
   const s = FF.WhatsMissingGame.roomSummary(rows, 10, 'a', who, cfg);
   assertEqual(s.headline, 'You spotted the most!');
-  assertEqual(s.note, FF.WhatsMissingGame.summary(cfg));
+  assertEqual(s.kicker, FF.WhatsMissingGame.summary(cfg));
   assertEqual([s.lines.a, s.lines.b], ['8/10 right · best streak 5', '3/10 right']);
   assert(!s.ranked && !s.results && !s.scores, 'no ranked rows of its own');
   assertEqual(FF.WhatsMissingGame.roomSummary(rows, 10, 'b', who, cfg).headline, 'Amy spotted the most!');

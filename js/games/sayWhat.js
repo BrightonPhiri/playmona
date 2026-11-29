@@ -65,7 +65,7 @@ window.FF = window.FF || {};
   function endSummary(cfg, totals, scorers, stats, bests, played) {
     var s = {
       headline: t('swRecapTitle', '{c} of {a} sayings filled', { c: totals.right, a: totals.played }),
-      note: summary(cfg),
+      kicker: summary(cfg),
       ring: { value: totals.played ? totals.right / totals.played : 0, label: t('swRecapRing', 'Filled') }
     };
     if (scorers.length === 1) {
@@ -106,6 +106,13 @@ window.FF = window.FF || {};
       headline: meWon ? t('swYouWin', 'You win the saying race!')
         : top ? t('swWinner', '{name} wins the saying race!', { name: who(top.uid).name }) : t('gsOver', 'Game over')
     };
+    // This phone's own tiles, the way a solo end screen shows them.
+    var mine = null;
+    rows.forEach(function (r) { if (r.uid === myUid) mine = r; });
+    if (mine) {
+      s.stats = [{ icon: 'target', label: t('swRecapRing', 'Filled'), value: (mine.right || 0) + '/' + total }];
+      if (mine.best > 1) s.stats.push({ icon: 'flame', label: t('gsStatStreak', 'Best streak'), value: String(mine.best) });
+    }
     s.lines = FF.GameUI.roomLines(rows, total);
     return s;
   }

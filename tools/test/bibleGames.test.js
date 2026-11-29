@@ -363,6 +363,15 @@ const TWO = [{ id: 'a', name: 'Amy' }, { id: 'b', name: 'Ben' }];
 const STATS_SOLO = { me: { right: 7, played: 10, best: 4, fastest: null } };
 const STATS_TWO = { a: { right: 5, played: 5, best: 3, fastest: null }, b: { right: 2, played: 5, best: 1, fastest: null } };
 
+test('bible games: Who Am I? and Verse Rush send this phone’s summary in a room too', function () {
+  const src = fs.readFileSync(path.join(ROOT, 'js/games/bibleGames.js'), 'utf8');
+  assert(src.indexOf('whoEndSummary(totals, scorers, FF.GameUI.quizStats(api, scorers, totals.stats), met, !!race)') !== -1,
+    'Who Am I? passes its summary on the room path');
+  assert(src.indexOf('verseEndSummary(totals, scorers, FF.GameUI.quizStats(api, scorers, totals.stats), learnt, !!race)') !== -1,
+    'Verse Rush passes its summary on the room path');
+  assert(src.indexOf('if (race) { race.end(); finishGame(api, totals); return; }') === -1, 'no room path leaves the end a bare podium');
+});
+
 test('who am I: endSummary carries what the old results screen showed', function () {
   const met = [{ name: 'Moses', right: true, clue: 2 }, { name: 'Ruth', right: false, clue: 4 }];
   const s = G.who.endSummary({ c: 7, a: 10 }, SOLO, STATS_SOLO, met);
@@ -377,6 +386,15 @@ test('who am I: endSummary carries what the old results screen showed', function
   assertEqual(two.lines.a, '5/5 right · best streak 3');
   assertEqual(two.lines.b, '2/5 right');
   assert(!two.panel, 'nobody met, no panel');
+  const body = FF.ui.div('');
+  s.panel.draw(body);
+  assert(body.children.length > 0, 'the panel draws something');
+  // In a room the podium may be topped by someone else, so this phone's line is a note.
+  const room = G.who.endSummary({ c: 7, a: 10 }, SOLO, STATS_SOLO, met, true);
+  assert(!room.headline, 'a room headline names the winner, not this phone');
+  assertEqual(room.note, '7 of 10 right');
+  assertEqual(room.kicker, 'Who Am I? recap');
+  assertEqual(typeof room.panel.draw, 'function', 'the room end is not a bare podium');
 });
 
 test('who am I: replay plays the saved setup', function () {
@@ -404,6 +422,15 @@ test('verse rush: endSummary carries what the old results screen showed', functi
   const two = G.verse.endSummary({ c: 7, a: 10 }, TWO, STATS_TWO, []);
   assertEqual(two.lines.a, '5/5 right · best streak 3');
   assert(!two.panel, 'no verses, no panel');
+  const body = FF.ui.div('');
+  s.panel.draw(body);
+  assert(body.children.length > 0, 'the panel draws something');
+  // In a room the podium may be topped by someone else, so this phone's line is a note.
+  const room = G.verse.endSummary({ c: 3, a: 6 }, SOLO, { me: { right: 3, played: 6, best: 1, fastest: null } }, learnt, true);
+  assert(!room.headline, 'a room headline names the winner, not this phone');
+  assertEqual(room.note, '3 of 6 right');
+  assertEqual(room.kicker, 'Verse Rush recap');
+  assertEqual(typeof room.panel.draw, 'function', 'the room end is not a bare podium');
 });
 
 test('verse rush: replay plays the saved setup, with the length and time in it', function () {
@@ -432,6 +459,9 @@ test('books: endSummary carries what the old results screen showed', function ()
   assert(!G.books.endSummary({ c: 4, a: 8 }, SOLO, STATS_SOLO, { testament: { c: 4, a: 8 } }).panel, 'one kind is not a breakdown');
   const two = G.books.endSummary({ c: 7, a: 10 }, TWO, STATS_TWO, {});
   assertEqual(two.lines.b, '2/5 right');
+  const body = FF.ui.div('');
+  s.panel.draw(body);
+  assert(body.children.length > 0, 'the panel draws something');
 });
 
 test('books: replay plays the saved setup, with the length and time in it', function () {

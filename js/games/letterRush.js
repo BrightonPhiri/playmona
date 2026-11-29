@@ -88,8 +88,10 @@ window.FF = window.FF || {};
   }
 
   /* What the end screen shows (FF.EndScreen), from this table's finished turns.
-     order: the players or teams in turn order; results[id] = { words, score, rack }. */
-  function endSummary(order, results) {
+     order: the players or teams in turn order; results[id] = { words, score, rack }.
+     room: in an online match the platform's headline names the winner, so this phone's own
+     rank drops to the note rather than sitting above a podium someone else tops. */
+  function endSummary(order, results, room) {
     function of(e) { return results[e.id] || { words: [], score: 0, rack: null }; }
     if (order.length === 1) {
       var res = of(order[0]);
@@ -98,14 +100,16 @@ window.FF = window.FF || {};
       var found = res.words.filter(function (w) { return target[w]; }).length;
       var gotRush = !!rack && res.words.some(function (w) { return w.length === rack.letters.length; });
       var best = bestWord(res.words);
-      return {
-        headline: rankFor(rack && rack.total ? res.score / rack.total : 0).name,
+      var rank = rankFor(rack && rack.total ? res.score / rack.total : 0).name;
+      var one = {
         stats: [
           { icon: 'hash', label: t('lrWords', 'Words'), value: found + '/' + (rack ? rack.words.length : 0) },
           { icon: 'star', label: t('lrBest', 'Best word'), value: best ? upper(best) : '—' },
           { icon: 'lightning', label: t('lrRushWord', 'Rush word'), value: gotRush ? t('lrRushFound', 'Found') : t('lrRushMissed', 'Missed') }
         ]
       };
+      if (room) one.note = rank; else one.headline = rank;
+      return one;
     }
     var most = 0, longest = '', lines = {};
     order.forEach(function (e) {
@@ -115,8 +119,8 @@ window.FF = window.FF || {};
       if (top.length > longest.length) longest = top;
       lines[e.id] = FF.util.plural(words.length, 'word') + (top ? ' · ' + t('lrBestIs', 'best: {w}', { w: upper(top) }) : '');
     });
+    // The platform's own headline names the winner here.
     return {
-      headline: t('lrStandings', 'How everyone did'),
       stats: [
         { icon: 'hash', label: t('lrMostWords', 'Most words'), value: String(most) },
         { icon: 'star', label: t('lrBest', 'Best word'), value: longest ? upper(longest) : '—' }
@@ -887,7 +891,7 @@ window.FF = window.FF || {};
       // The room's ranked rows and points come from the room; the summary is this phone's own turn.
       var turns = {};
       if (myTurn) turns[entity.id] = myTurn;
-      api.end({ summary: myTurn ? endSummary([entity], turns) : undefined });
+      api.end({ summary: myTurn ? endSummary([entity], turns, true) : undefined });
     });
 
     playTurn(api, {

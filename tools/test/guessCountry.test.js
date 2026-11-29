@@ -161,7 +161,7 @@ test('guess the country: the Flags engine of Guess It!, not a game of its own', 
 /* ---------- one end screen, one settings screen ---------- */
 
 function loadGame() {
-  const F = loadFF(['js/core.js', 'js/i18n.js', 'js/gameUI.js', 'js/gameLength.js', 'js/data/worldFlags.js']);
+  const F = loadFF(['js/core.js', 'js/i18n.js', 'js/icons.js', 'js/gameUI.js', 'js/gameLength.js', 'js/data/worldFlags.js']);
   F.__defs = [];
   F.registerGame = function (def) { F.__defs.push(def); };
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/games/guessCountry.js'), 'utf8'), F.__sandbox, { filename: 'guessCountry.js' });
@@ -177,7 +177,7 @@ test('guessCountry: endSummary carries what the old results screen showed', func
   const st = { me: { right: 7, played: 10, best: 4, fastest: 2300 } };
   const s = GC.endSummary(GC.STANDARD, totals, solo, st, [fr]);
   assertEqual(s.headline, '7 of 10 flags right');
-  assertEqual(s.note, GC.summary(GC.STANDARD));
+  assertEqual(s.kicker, GC.summary(GC.STANDARD));
   assertEqual(s.ring, { value: 0.7, label: 'Right' });
   assertEqual(s.stats.map(function (x) { return x.label + '=' + x.value; }), ['Best streak=4', 'Fastest=2.3 s']);
   assert(s.stats.length <= 3, 'a ring leaves room for three stats');
@@ -194,6 +194,14 @@ test('guessCountry: endSummary carries what the old results screen showed', func
   assertEqual(two.panel.title, 'By region', 'two regions, nothing missed');
   const one = GC.endSummary(GC.STANDARD, { c: 5, a: 10, regions: { europe: { c: 5, a: 10 } } }, solo, st, [fr]);
   assertEqual(one.panel.title, 'Flags to learn', 'one region is not a breakdown');
+  const body = F.ui.div('');
+  s.panel.draw(body);
+  assert(body.children.length > 0, 'the panel draws something');
+  // In a room the podium may be topped by someone else, so this phone's line is a note.
+  const room = GC.endSummary(GC.STANDARD, totals, solo, st, [fr], true);
+  assert(!room.headline, 'a room headline names the winner, not this phone');
+  assertEqual(room.note, '7 of 10 flags right');
+  assertEqual(room.kicker, GC.summary(GC.STANDARD));
 });
 
 test('guessCountry: replay plays the saved flags setup; the length stays on the game page', function () {

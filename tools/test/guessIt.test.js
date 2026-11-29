@@ -253,7 +253,7 @@ test('guess it: a Flags challenge deals from the same number as the run it came 
 /* ---------- one end screen ---------- */
 
 function loadWithUI() {
-  const F = loadFF(['js/core.js', 'js/i18n.js', 'js/gameUI.js', 'js/data/animals.js', 'js/data/guessIt.js', 'js/answerMatch.js', 'js/spellTiles.js']);
+  const F = loadFF(['js/core.js', 'js/i18n.js', 'js/icons.js', 'js/gameUI.js', 'js/data/animals.js', 'js/data/guessIt.js', 'js/answerMatch.js', 'js/spellTiles.js']);
   F.__defs = [];
   F.registerGame = function (def) { F.__defs.push(def); };
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/games/guessIt.js'), 'utf8'), F.__sandbox, { filename: 'guessIt.js' });
@@ -270,7 +270,7 @@ test('guessIt: endSummary carries what the old results screen showed', function 
   const st = { me: { right: 7, played: 10, best: 4, fastest: 2300 } };
   const s = GI.endSummary(cfg, totals, solo, st, missed);
   assertEqual(s.headline, '7 of 10 right');
-  assertEqual(s.note, 'Mix · Normal · 8 s');
+  assertEqual(s.kicker, 'Mix · Normal · 8 s');
   assertEqual(s.ring, { value: 0.7, label: 'Right' });
   assertEqual(s.stats.map(function (x) { return x.label + '=' + x.value; }), ['Best streak=4', 'Fastest=2.3 s']);
   assert(s.stats.length <= 3, 'a ring leaves room for three stats');
@@ -285,5 +285,13 @@ test('guessIt: endSummary carries what the old results screen showed', function 
   assertEqual(two.lines.b, '2/5 right');
   assertEqual(two.panel.title, 'By topic', 'two topics, nothing missed');
   assertEqual(GI.endSummary(cfg, { c: 5, a: 10, topics: { food: { c: 5, a: 10 } } }, solo, st, missed).panel.title, 'Pictures to learn', 'one topic is not a breakdown');
+  const body = F.ui.div('');
+  s.panel.draw(body);
+  assert(body.children.length > 0, 'the panel draws something');
+  // In a room the podium may be topped by someone else, so this phone's line is a note.
+  const room = GI.endSummary(cfg, totals, solo, st, missed, true);
+  assert(!room.headline, 'a room headline names the winner, not this phone');
+  assertEqual(room.note, '7 of 10 right');
+  assertEqual(room.kicker, 'Mix · Normal · 8 s');
   assertEqual(F.__defs[0].setup, undefined, 'Guess It! keeps the game page Options');
 });

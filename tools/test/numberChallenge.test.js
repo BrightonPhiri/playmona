@@ -663,7 +663,7 @@ test('numberChallenge: endSummary carries what the old results screen showed', (
   const check = [{ item: sum, who: solo[0] }];
   const s = G.endSummary(cfg, { right: 7, played: 10 }, solo, { me: { right: 7, played: 10, best: 4 } }, check);
   assertEqual(s.headline, '7 of 10 right');
-  assertEqual(s.note, G.summary(cfg));
+  assertEqual(s.kicker, G.summary(cfg));
   assertEqual(s.ring, { value: 0.7, label: 'Right' });
   assertEqual(s.stats.map((x) => x.label + '=' + x.value), ['Best streak=4']);
   assert(s.stats.length <= 3, 'a ring leaves room for three stats');
@@ -677,6 +677,9 @@ test('numberChallenge: endSummary carries what the old results screen showed', (
     { a: { right: 5, played: 5, best: 3 }, b: { right: 2, played: 5, best: 1 } }, []);
   assertEqual(two.lines.a, '5/5 right · best streak 3');
   assertEqual(two.lines.b, '2/5 right');
+  const body = FF.ui.div('');
+  s.panel.draw(body);
+  assert(body.children.length > 0, 'the panel draws something');
 });
 
 test('numberChallenge: roomEndSummary names the winner and gives each phone a line', () => {

@@ -542,7 +542,7 @@ window.FF = window.FF || {};
       else if (best && best.value != null) s.best = { text: t('wmBestN', 'Your best: {n} pictures', { n: best.value }) };
     } else {
       s.headline = t('wmRecapTitle', '{c} of {a} boards spotted', { c: totals.right, a: totals.played });
-      s.note = summary(cfg);
+      s.kicker = summary(cfg);
       s.ring = { value: totals.played ? totals.right / totals.played : 0, label: t('wmRecapRing', 'Spotted') };
     }
     if (solo) {
@@ -581,7 +581,7 @@ window.FF = window.FF || {};
     var s = {
       headline: meWon ? t('wmYouWin', 'You spotted the most!')
         : top ? t('wmWinner', '{name} spotted the most!', { name: who(top.uid).name }) : t('gsOver', 'Game over'),
-      note: summary(settings)
+      kicker: summary(settings)
     };
     s.lines = FF.GameUI.roomLines(rows, total);
     return s;

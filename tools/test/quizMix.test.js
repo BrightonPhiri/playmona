@@ -64,4 +64,15 @@ test('quizMix: endSummary carries what the old results screen showed', function 
   assertEqual(two.lines.a, '5/5 right · best streak 3 · fastest 1.9s · best at History');
   assertEqual(two.lines.b, '2/5 right', 'one answer is too few to name a best topic');
   assert(!two.stats, 'several players have lines, not stat tiles');
+  // In a room the podium may be topped by someone else, so this phone's line is a note.
+  const room = G.endSummary(totals, solo, { me: mine }, true);
+  assert(!room.headline, 'a room headline names the winner, not this phone');
+  assertEqual(room.note, '7 of 10 right');
+});
+
+test('quizMix: a scorer with no stats entry still gets a line', function () {
+  const FF = loadFF(['js/core.js', 'js/i18n.js', 'js/gameUI.js', 'js/registry.js', 'js/gameLength.js', 'js/data/quiz.js', 'js/games/quizMix.js']);
+  const G = FF.QuizMixGame;
+  const s = G.endSummary({ c: 0, a: 0, topics: {} }, [{ id: 'a', name: 'Amy' }, { id: 'b', name: 'Ben' }], { a: { right: 1, played: 2, best: 1, fastest: null, topics: {} } });
+  assertEqual(s.lines.b, '0/0 right', 'the missing player still gets a line');
 });

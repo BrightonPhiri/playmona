@@ -242,6 +242,9 @@ test('crossword: endSummary carries what the old finish screen showed', function
   assertEqual(ex.kicker, 'Mixed · Hard · Expert');
   const turn = G.endSummary(Object.assign({}, base, { mode: 'turn', words: 6 }));
   assertEqual(turn.stats.map((x) => x.label + '=' + x.value), ['Time=2:05', 'Words=6', 'Stars=3/3']);
+  const body = FF.ui.div('');
+  s.panel.draw(body);
+  assert(body.children.length > 0, 'the panel draws something');
 });
 
 test('crossword: roomEndSummary names the winner, the team words and each player\'s line', function () {

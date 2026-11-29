@@ -325,6 +325,9 @@ test('charades: endSummary carries what the old podium showed', function () {
   const solo = G.endSummary({ board: [{ id: 'p1', name: 'You', points: 7 }], stats: {}, log: log.slice(0, 1), seconds: 30 });
   assertEqual(solo.headline, '7 cards guessed');
   assert(!solo.lines, 'one player has no per-player lines');
+  const body = FF.ui.div('');
+  s.panel.draw(body);
+  assert(body.children.length > 0, 'the panel draws something');
 });
 
 test('charades: the card board lists every card with its mark', function () {
