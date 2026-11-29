@@ -424,3 +424,69 @@ test('geospin referee: multiple choice publishes the answers, not the name to sp
   assertEqual(r.p.p2.last.text, m.R.countryOf(wrong).name, 'the results show the name picked');
   assertEqual(r.p.p2.last.near, m.R.countryOf(wrong).name);
 });
+
+/* ---------- one end screen, one settings screen ---------- */
+
+function loadGame() {
+  const fs = require('fs');
+  const path = require('path');
+  const FF = loadFF(['js/core.js', 'js/i18n.js', 'js/gameUI.js', 'js/gameLength.js', 'js/answerMatch.js', 'js/data/worldFlags.js', 'js/data/countryAliases.js', 'js/geospin/places.js', 'js/geospin/rules.js']);
+  FF.__defs = [];
+  FF.registerGame = function (def) { FF.__defs.push(def); };
+  require('vm').runInContext(fs.readFileSync(path.join(__dirname, '../../js/games/geoSpin.js'), 'utf8'), FF.__sandbox, { filename: 'geoSpin.js' });
+  return FF;
+}
+
+test('geoSpin: endSummary carries what the old results screens showed', function () {
+  const FF = loadGame();
+  const G = FF.GeoSpinGame;
+  const cfg = FF.GeoSpinRules.STANDARD;
+  const solo = [{ id: 'me', name: 'Ben' }];
+  const st = { me: { right: 7, played: 10, best: 4, fastest: 2300, streak: 0 } };
+  const s = G.endSummary(cfg, { right: 7, played: 10 }, solo, st, ['fr', 'de']);
+  assertEqual(s.headline, '7 of 10 countries spotted');
+  assertEqual(s.kicker, G.summary(cfg));
+  assertEqual(s.ring, { value: 0.7, label: 'Spotted' });
+  assertEqual(s.stats.map(function (x) { return x.label + '=' + x.value; }), ['Best streak=4', 'Fastest=2.3 s']);
+  assert(s.stats.length <= 3, 'a ring leaves room for three stats');
+  assertEqual([typeof s.panel.draw, s.panel.title], ['function', 'Countries to learn']);
+  assert(!s.lines, 'one player has no per-player lines');
+  const none = G.endSummary(cfg, { right: 0, played: 0 }, solo, { me: { right: 0, played: 0, best: 0, fastest: null } }, []);
+  assertEqual(none.ring.value, 0);
+  assert(!none.panel && !none.stats, 'nothing missed, nothing fast: nothing to add');
+  const two = G.endSummary(cfg, { right: 7, played: 10 }, [{ id: 'a', name: 'Amy' }, { id: 'b', name: 'Ben' }],
+    { a: { right: 5, played: 5, best: 3, fastest: 1900 }, b: { right: 2, played: 5, best: 1, fastest: null } }, []);
+  assertEqual(two.lines.a, '5/5 right · best streak 3 · fastest 1.9s');
+  assertEqual(two.lines.b, '2/5 right');
+  const body = FF.ui.div('');
+  s.panel.draw(body);
+  assert(body.children.length > 0, 'the panel draws something');
+});
+
+test('geoSpin: the room ending sends only this game, never its own ranked rows', function () {
+  const FF = loadGame();
+  const rows = [{ uid: 'a', place: 1, points: 90, right: 8, best: 5 }, { uid: 'b', place: 2, points: 40, right: 3, best: 1 }];
+  const s = FF.GeoSpinGame.roomSummary(rows, 10, 'a', function (uid) { return { name: uid === 'a' ? 'Amy' : 'Ben' }; });
+  assertEqual(s.headline, 'You claimed the crown!');
+  assertEqual(s.lines.a, '8/10 right · best streak 5');
+  assertEqual(s.lines.b, '3/10 right');
+  assert(!s.ranked && !s.results && !s.scores, 'no ranked rows of its own');
+  assertEqual(FF.GeoSpinGame.roomSummary(rows, 10, 'b', function (u) { return { name: u === 'a' ? 'Amy' : 'Ben' }; }).headline, 'Amy claims the crown!');
+  assertEqual(FF.GeoSpinGame.roomSummary([], 10, 'b', function () { return {}; }).headline, 'Game over');
+});
+
+test('geoSpin: has its own setup, with the length in it, and replays the saved one', function () {
+  const FF = loadGame();
+  const def = FF.__defs[0];
+  assertEqual(def.setup, true);
+  const G = FF.GeoSpinGame;
+  assertEqual(G.sanitizeSetup({ level: 'hard', length: 'long', clock: 600 }), { level: 'hard', region: 'world', rounds: 10, mode: 'write', length: 'long', clock: 600 });
+  assertEqual(G.sanitizeSetup({ length: 'nope', clock: -4 }).length, 'normal');
+  assertEqual(G.sanitizeSetup({ clock: -4 }).clock, 0);
+  assert(FF.GeoSpinRules.isStandard(G.sanitizeSetup({ length: 'long', clock: 300 })), 'the length never makes a run unranked');
+  let seen = null;
+  FF.GameUI = Object.assign({}, FF.GameUI || {}, { setupOrReplay: function (a, o) { seen = o; } });
+  FF.GeoSpinGlobe = null;
+  def.start({ config: {}, shell: {} });
+  assertEqual([seen && seen.key, seen && seen.sanitize === G.sanitizeSetup], ['geoSpin:setup', true]);
+});

@@ -58,6 +58,7 @@ window.FF = window.FF || {};
     points: points,
     roundSeconds: function (config) { return roundSeconds({ config: config || {} }); },
     deal: function (difficulty) { return deal({ config: { difficulty: difficulty } }); },
+    endSummary: endSummary,
     // Shared with Stacoend: the word-bank loading screen and the meaning sheet.
     whenReady: whenReady,
     showMeaning: showMeaning
@@ -84,6 +85,48 @@ window.FF = window.FF || {};
     var best = '';
     (words || []).forEach(function (w) { if (w.length > best.length) best = w; });
     return best;
+  }
+
+  /* What the end screen shows (FF.EndScreen), from this table's finished turns.
+     order: the players or teams in turn order; results[id] = { words, score, rack }.
+     room: in an online match the platform's headline names the winner, so this phone's own
+     rank drops to the note rather than sitting above a podium someone else tops. */
+  function endSummary(order, results, room) {
+    function of(e) { return results[e.id] || { words: [], score: 0, rack: null }; }
+    if (order.length === 1) {
+      var res = of(order[0]);
+      var rack = res.rack;
+      var target = rack ? rack.target : {};
+      var found = res.words.filter(function (w) { return target[w]; }).length;
+      var gotRush = !!rack && res.words.some(function (w) { return w.length === rack.letters.length; });
+      var best = bestWord(res.words);
+      var rank = rankFor(rack && rack.total ? res.score / rack.total : 0).name;
+      var one = {
+        stats: [
+          { icon: 'hash', label: t('lrWords', 'Words'), value: found + '/' + (rack ? rack.words.length : 0) },
+          { icon: 'star', label: t('lrBest', 'Best word'), value: best ? upper(best) : '—' },
+          { icon: 'lightning', label: t('lrRushWord', 'Rush word'), value: gotRush ? t('lrRushFound', 'Found') : t('lrRushMissed', 'Missed') }
+        ]
+      };
+      if (room) one.note = rank; else one.headline = rank;
+      return one;
+    }
+    var most = 0, longest = '', lines = {};
+    order.forEach(function (e) {
+      var words = of(e).words;
+      var top = bestWord(words);
+      if (words.length > most) most = words.length;
+      if (top.length > longest.length) longest = top;
+      lines[e.id] = FF.util.plural(words.length, 'word') + (top ? ' · ' + t('lrBestIs', 'best: {w}', { w: upper(top) }) : '');
+    });
+    // The platform's own headline names the winner here.
+    return {
+      stats: [
+        { icon: 'hash', label: t('lrMostWords', 'Most words'), value: String(most) },
+        { icon: 'star', label: t('lrBest', 'Best word'), value: longest ? upper(longest) : '—' }
+      ],
+      lines: lines
+    };
   }
 
   /* A new set of letters plus everything worth knowing about it. */
@@ -787,7 +830,7 @@ window.FF = window.FF || {};
               who: many ? (entity.name || '') : null,
               action: FF.GameUI.action(last ? t('seeResults', 'See results') : t('nextPlayer', 'Next player'), function () {
                 api.audio.play('click');
-                if (last) { if (many) standings(); else finishGame(); return; }
+                if (last) { finish(); return; }
                 idx++;
                 next();
               })
@@ -799,45 +842,17 @@ window.FF = window.FF || {};
       else go();
     }
 
-    function standings() {
-      var root = api.shell.root;
-      FF.ui.clear(root); theme(api, true);
-      api.shell.hideTimer();
-      var stage = FF.GameUI.stage({ className: 'lr-end' });
-      stage.appendChild(FF.GameUI.prompt(t('lrStandings', 'How everyone did'), 'md'));
-      var rows = order.slice().sort(function (a, b) { return ((results[b.id] || {}).score || 0) - ((results[a.id] || {}).score || 0); });
-      var list = FF.ui.el('ol', { class: 'lr-end__list' });
-      rows.forEach(function (e, i) {
-        var res = results[e.id] || { words: [], score: 0 };
-        var li = FF.ui.el('li', { class: 'lr-end__row' + (i === 0 ? ' is-top' : '') });
-        li.appendChild(FF.ui.span('lr-end__place', String(i + 1)));
-        var ava = FF.ui.span('lr-end__ava');
-        ava.appendChild(FF.Players.avatarEl(e, ''));
-        li.appendChild(ava);
-        var who = FF.ui.div('lr-end__who');
-        who.appendChild(FF.ui.span('lr-end__name', e.name || t('playerLabel', 'Player')));
-        var best = bestWord(res.words);
-        who.appendChild(FF.ui.span('lr-end__meta', FF.util.plural(res.words.length, 'word') + (best ? ' · ' + t('lrBestIs', 'best: {w}', { w: upper(best) }) : '')));
-        li.appendChild(who);
-        li.appendChild(FF.ui.span('lr-end__score', FF.util.formatNumber(res.score)));
-        list.appendChild(li);
-      });
-      stage.appendChild(list);
-      stage.appendChild(FF.GameUI.action(t('finish', 'Finish'), function () { finishGame(); }, { icon: 'check' }));
-      root.appendChild(stage);
-      FF.Nav.focusFirst(stage);
-    }
-
-    function finishGame() {
+    // The shared end screen: this table's summary under the ranked rows and points.
+    function finish() {
       var mostWords = 0;
       Object.keys(results).forEach(function (id) { if (results[id].words.length > mostWords) mostWords = results[id].words.length; });
-      api.audio.play('winner');
       var sr = api.scoring.results();
       api.end({
         results: sr.results,
         winnerId: sr.winnerId,
         mostWords: mostWords,
-        achievements: mostWords >= 15 ? ['wordMaster'] : []
+        achievements: mostWords >= 15 ? ['wordMaster'] : [],
+        summary: endSummary(order, results)
       });
     }
 
@@ -851,6 +866,7 @@ window.FF = window.FF || {};
     var mine = order.filter(function (e) { return e.id === me.uid; });
     var entity = mine.length ? mine[0] : order[0];
     var ended = false;
+    var myTurn = null;   // this phone's finished turn, for its own tiles under the room's podium
 
     // The word bank may have loaded at different moments on each device:
     // re-seed so every device deals the same letters.
@@ -872,13 +888,17 @@ window.FF = window.FF || {};
       api.shell.updateScores();
       if (offSettle) { offSettle(); offSettle = null; }
       FF.Race.end();
-      // The shared room results screen shows the final standings.
-      api.end({});
+      // The room's ranked rows and points come from the room; the summary is this phone's own turn.
+      var turns = {};
+      if (myTurn) turns[entity.id] = myTurn;
+      api.end({ summary: myTurn ? endSummary([entity], turns, true) : undefined });
     });
 
     playTurn(api, {
       entity: entity, rack: rack, label: null, racing: true,
       onDone: function (res) {
+        res.rack = rack;
+        myTurn = res;
         // Bank this device's score and wait for everyone else.
         FF.Race.submit(null, true, FF.Race.msSinceOpen(), { value: res.score });
         if (ended) return;

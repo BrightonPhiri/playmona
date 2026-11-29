@@ -958,12 +958,31 @@ window.FF = window.FF || {};
       }, function (e) { FF.GameFlow.fail(e && e.message); });
     },
 
+    /* Marks the local player's own row, which the end screen draws as "you" (row.isMe).
+       Room rows travel between devices in the room's saved results, so the mark belongs to the
+       phone that draws them: a mark left by the host is cleared here, never trusted. */
+    _markMe: function (ranked) {
+      const room = (FF.Room && FF.Room.current) ? FF.Room.current() : null;
+      const uid = room && room.uid;
+      let mine = uid || null;
+      if (uid && room.meta && room.meta.mode === 'teams' && FF.Room.scorers) {
+        const team = FF.Room.scorers().filter(function (x) { return (x.players || []).indexOf(uid) !== -1; })[0];
+        mine = team ? team.id : null;
+      }
+      (ranked || []).forEach(function (r) {
+        if (mine && (r.uid === mine || r.id === mine)) r.isMe = true;
+        else delete r.isMe;
+      });
+      return ranked || [];
+    },
+
     _rankRoomScores: function (rounds) {
       const room = FF.Room.current();
       const scores = (FF.Race && FF.Race.scores) ? FF.Race.scores(rounds) : {};
+      const flow = this;
 
       if (room.meta && room.meta.mode === 'teams') {
-        return FF.Room.scorers().map(function (team) {
+        return flow._markMe(FF.Room.scorers().map(function (team) {
           const points = (team.players || []).reduce(function (total, uid) {
             return total + (scores[uid] || 0);
           }, 0);
@@ -974,7 +993,7 @@ window.FF = window.FF || {};
             color: team.color,
             points: points
           };
-        }).sort(function (a, b) { return b.points - a.points; });
+        }).sort(function (a, b) { return b.points - a.points; }));
       }
 
       if (Object.keys(scores).length) {
@@ -985,7 +1004,7 @@ window.FF = window.FF || {};
         Object.keys(all).forEach(function (n) {
           Object.keys((all[n] && all[n].answers) || {}).forEach(function (uid) { played[uid] = true; });
         });
-        return FF.Room.racePlayers().filter(function (p) {
+        return flow._markMe(FF.Room.racePlayers().filter(function (p) {
           return p.online || scores[p.uid] || played[p.uid] || p.uid === room.uid;
         }).map(function (p) {
           return {
@@ -996,12 +1015,12 @@ window.FF = window.FF || {};
             color: p.color,
             points: scores[p.uid] || 0
           };
-        }).sort(function (a, b) { return b.points - a.points; });
+        }).sort(function (a, b) { return b.points - a.points; }));
       }
 
       // A room-enabled game that did not open a Race session must not
       // erase the points it tracked through the normal scoring API.
-      return (FF.Scoring.results().results || []).slice();
+      return flow._markMe((FF.Scoring.results().results || []).slice());
     },
 
     _roomSnapshotMatches: function (snapshot, cur) {
@@ -1106,7 +1125,7 @@ window.FF = window.FF || {};
             return;
           }
           if (flow.current !== cur) return;
-          const ranked = snapshot.ranked || [];
+          const ranked = flow._markMe(snapshot.ranked || []);
           const myUid = FF.Room.current() && FF.Room.current().uid;
           FF.Stats.recordResult({ results: ranked, meId: myUid });
           if (typeof FF.App !== 'undefined' && FF.App.onGameEnded) FF.App.onGameEnded({ results: ranked });

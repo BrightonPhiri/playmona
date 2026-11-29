@@ -7,7 +7,7 @@
    - Rules: js/geospin/rules.js (FF.GeoSpinRules), shared with the referee.
    - Globe: js/geospin/globe.js (Three.js, or a canvas globe without WebGL).
    - Solo and pass and play: a setup screen (level, region), hints that
-     cost points, a reveal after every country and a recap at the end.
+     cost points, a reveal after every country and the shared end screen.
    - Daily and friend challenges: the standard settings on a shared deal.
    - Online rooms: the server's referee (js/geospin/referee.js) picks the
      countries, checks every answer and scores; this phone shows its view
@@ -23,7 +23,6 @@ window.FF = window.FF || {};
   var SETUP_KEY = 'geoSpin:setup';
   var SEEN_KEY = 'geoSpinSeen';
   var SEEN_MAX = 300;
-  var AUTO_SCORES_MS = 90000;
   var NUDGE_MS = 8000;
 
   function t(key, fallback, vars) { return FF.t ? FF.t(key, fallback, vars) : String(fallback); }
@@ -53,6 +52,48 @@ window.FF = window.FF || {};
     var c = R.sanitize(s);
     return [levelName(c.level), modeName(c.mode), regionName(c.region), t('gsSecs', '{n} s a country', { n: R.secondsFor(c.level) })].join(' · ');
   }
+  /* The game's own setup: the rules plus how long it lasts (length and clock). Never part of the rules a room or a leaderboard checks. */
+  function sanitizeSetup(s) { return FF.GameLength.sanitizeSetup(R.sanitize, s); }
+
+  /* What the end screen shows (FF.EndScreen) for a solo or pass and play game. Pure. */
+  function endSummary(cfg, totals, scorers, stats, missed) {
+    var s = {
+      headline: t('gsRecapTitle', '{c} of {a} countries spotted', { c: totals.right, a: totals.played }),
+      kicker: summary(cfg),
+      ring: { value: totals.played ? totals.right / totals.played : 0, label: t('gsRecapRing', 'Spotted') }
+    };
+    var parts = FF.GameUI.quizPlayerParts(scorers, stats);
+    if (parts.stats) s.stats = parts.stats;
+    if (parts.lines) s.lines = parts.lines;
+    if (missed && missed.length) {
+      s.panel = {
+        title: t('gsToLearn', 'Countries to learn'),
+        draw: function (body) {
+          var learn = FF.ui.el('ul', { class: 'end-learn' });
+          missed.slice(0, 12).forEach(function (code) {
+            var li = FF.ui.el('li', {});
+            li.appendChild(FF.ui.el('img', { src: flagPath(code), alt: '' }));
+            li.appendChild(FF.ui.span('', (R.countryOf(code) || {}).name || code));
+            learn.appendChild(li);
+          });
+          body.appendChild(learn);
+        }
+      };
+    }
+    return s;
+  }
+
+  /* The same for an online match: this phone's game only. Ranks and points come from the room. */
+  function roomSummary(rows, total, myUid, who) {
+    var top = rows[0];
+    var meWon = !!top && top.uid === myUid && !(rows[1] && rows[1].place === 1);
+    var s = {
+      headline: meWon ? t('gsYouWin', 'You claimed the crown!') : top ? t('gsWinner', '{name} claims the crown!', { name: who(top.uid).name }) : t('gsOver', 'Game over')
+    };
+    s.lines = FF.GameUI.roomLines(rows, total);
+    return s;
+  }
+
   function levelMeta(l, mode) {
     return mode === 'choice' ? t('gsLevelMetaChoice', '{s} s · {n} answers', { s: R.SECONDS[l], n: R.CHOICES[l] })
       : t('gsLevelMeta', '{s} s · {m}× letters', { s: R.SECONDS[l], m: R.MULT[l] });
@@ -206,7 +247,7 @@ window.FF = window.FF || {};
   var MIN_GLOBE = 150;
   function fitPhone(f, host) {
     if (!f.root.isConnected) return;
-    if (window.innerWidth >= 900 || !f.root.classList.contains('gs--play') || f.root.classList.contains('is-recap')) { host.style.width = ''; return; }
+    if (window.innerWidth >= 900 || !f.root.classList.contains('gs--play')) { host.style.width = ''; return; }
     var cs = window.getComputedStyle(f.root);
     var scroller = f.root.closest ? f.root.closest('.game-shell__content') : null;
     // The game screen is fixed over the page, so the page's own scroll (a long games list) never counts.
@@ -654,9 +695,9 @@ window.FF = window.FF || {};
 
   function setupScreen(api, onGo) {
     api.shell.hideTimer();
-    if (FF.GameLength && FF.GameLength.pause) FF.GameLength.pause();
-    var saved = R.sanitize(store().get(SETUP_KEY, null) || R.STANDARD);
+    var saved = sanitizeSetup(store().get(SETUP_KEY, null) || R.STANDARD);
     var level = saved.level, region = saved.region, mode = saved.mode;
+    var lengthChoice = { length: saved.length, clock: saved.clock };
     var f = frame(api, { className: 'gs--setup' });
     f.globe.idle();
 
@@ -713,6 +754,9 @@ window.FF = window.FF || {};
     });
     p.appendChild(regions);
 
+    p.appendChild(FF.ui.el('h2', { class: 'gs-h' }, t('gameLength', 'Game length')));
+    p.appendChild(FF.GameLength.picker(lengthChoice));
+
     var foot = FF.ui.div('gs-setup__foot');
     var info = FF.ui.el('p', { class: 'gs-note', 'aria-live': 'polite' });
     foot.appendChild(info);
@@ -720,10 +764,9 @@ window.FF = window.FF || {};
     go.appendChild(glyph('globe'));
     go.appendChild(FF.ui.span('', t('gsSpin', 'Spin the globe')));
     go.addEventListener('click', function () {
-      var cfg = R.sanitize({ level: level, region: region, mode: mode });
+      var cfg = sanitizeSetup({ level: level, region: region, mode: mode, length: lengthChoice.length, clock: lengthChoice.clock });
       try { store().set(SETUP_KEY, cfg); } catch (e) { /* storage full */ }
       api.audio.play('roundStart');
-      if (FF.GameLength && FF.GameLength.resume) FF.GameLength.resume();
       onGo(cfg);
     });
     foot.appendChild(go);
@@ -845,7 +888,7 @@ window.FF = window.FF || {};
     }
     function next() {
       round++;
-      if (over() || !codes.length) { recap(); return; }
+      if (over() || !codes.length) { finishRun(); return; }
       render();
     }
 
@@ -967,70 +1010,21 @@ window.FF = window.FF || {};
       }
     }
 
-    function recap() {
+    function finishRun() {
       api.shell.hideTimer();
       api.shell.setOnTick(null);
       globe.idle();
-      FF.ui.clear(f.panel);
-      FF.ui.clear(f.chips);
-      f.root.classList.add('is-recap');
-      var box = FF.ui.div('gs-recap');
-      var pct = totals.played ? Math.round(totals.right / totals.played * 100) : 0;
-      var ringEl = FF.ui.div('gs-recap__ring');
-      ringEl.style.setProperty('--p', String(pct));
-      ringEl.appendChild(FF.ui.span('', pct + '%'));
-      box.appendChild(ringEl);
-      box.appendChild(FF.ui.el('h2', { class: 'gs-h gs-h--xl' }, t('gsRecapTitle', '{c} of {a} countries spotted', { c: totals.right, a: totals.played })));
-      box.appendChild(FF.ui.el('p', { class: 'gs-note' }, summary(cfg)));
-      var people = FF.ui.el('ol', { class: 'gs-board-list gs-board-list--big' });
-      scorers.slice().sort(function (a, b) { return (api.scoring.get(b.id) || 0) - (api.scoring.get(a.id) || 0); }).forEach(function (e, i) {
-        var s = stats[e.id];
-        var li = FF.ui.el('li', { class: 'gs-row' + (i === 0 ? ' is-top' : '') });
-        li.appendChild(FF.ui.span('gs-row__place', String(i + 1)));
-        var ava = FF.ui.span('gs-row__ava');
-        ava.appendChild(FF.Players.avatarEl(e, ''));
-        li.appendChild(ava);
-        var who = FF.ui.span('gs-row__name');
-        who.appendChild(FF.ui.span('', e.name || t('playerLabel', 'Player')));
-        var bits = [t('qmRightOf', '{c}/{a} right', { c: s.right, a: s.played })];
-        if (s.best > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: s.best }));
-        if (s.fastest != null) bits.push(t('qmFastest', 'fastest {s}s', { s: (s.fastest / 1000).toFixed(1) }));
-        who.appendChild(FF.ui.span('gs-row__meta', bits.join(' · ')));
-        li.appendChild(who);
-        li.appendChild(FF.ui.span('gs-row__pts', FF.util.formatNumber(api.scoring.get(e.id) || 0)));
-        people.appendChild(li);
-      });
-      box.appendChild(people);
-      if (missed.length) {
-        box.appendChild(FF.ui.el('h3', { class: 'gs-h' }, t('gsToLearn', 'Countries to learn')));
-        var learn = FF.ui.el('ul', { class: 'gs-learn' });
-        missed.slice(0, 12).forEach(function (code) {
-          var li = FF.ui.el('li', {});
-          li.appendChild(FF.ui.el('img', { src: flagPath(code), alt: '' }));
-          li.appendChild(FF.ui.span('', (R.countryOf(code) || {}).name || code));
-          learn.appendChild(li);
-        });
-        box.appendChild(learn);
-      }
-      var go = FF.ui.el('button', { type: 'button', class: 'gs-btn gs-btn--go gs-btn--big' });
-      go.appendChild(FF.Icons.icon('trophy'));
-      go.appendChild(FF.ui.span('', t('seeResults', 'See results')));
-      go.addEventListener('click', end);
-      box.appendChild(go);
-      f.panel.appendChild(box);
-      api.audio.play('winner');
-      if (FF.Nav && FF.Nav.focusFirst) FF.Nav.focusFirst(box);
-    }
-
-    function end() {
       var res = api.scoring.results ? api.scoring.results() : null;
-      var ranked = (res && res.results) || [];
       var best = 0, fastest = null;
       Object.keys(stats).forEach(function (id) {
         best = Math.max(best, stats[id].best);
         if (stats[id].fastest != null && (fastest == null || stats[id].fastest < fastest)) fastest = stats[id].fastest / 1000;
       });
-      api.end({ results: ranked, winnerId: res ? res.winnerId : null, bestStreak: best, fastest: fastest, quizCorrect: totals.right, quizAnswered: totals.played });
+      api.end({
+        results: (res && res.results) || [], winnerId: res ? res.winnerId : null,
+        bestStreak: best, fastest: fastest, quizCorrect: totals.right, quizAnswered: totals.played,
+        summary: endSummary(cfg, totals, scorers, stats, missed)
+      });
     }
 
     next();
@@ -1044,7 +1038,7 @@ window.FF = window.FF || {};
     api.shell.hideTimer();
     if (FF.Race && FF.Race.begin) FF.Race.begin(api.def.id, { rounds: 1, mode: 'parallel' });
     var client = FF.GeoSpinClient.create({ room: room, onChange: schedule });
-    var ended = false, pending = null, nudged = {}, autoScores = null;
+    var ended = false, pending = null, nudged = {};
     var shownRound = null;     // matchId|k of the round on screen
     var board = null, ring = timerRing(), sentText = null, revealShown = null, finishedShown = false;
     var lastScores = {};
@@ -1068,12 +1062,11 @@ window.FF = window.FF || {};
       ended = true;
       clearInterval(ticker);
       if (pending) clearTimeout(pending);
-      if (autoScores) clearTimeout(autoScores);
       if (board) board.destroy();
       client.stop();
       if (FF.Race && FF.Race.end) { try { FF.Race.end(); } catch (e) { /* not running */ } }
     }
-    function finish() { if (ended) return; cleanup(); api.end({}); }
+    function finish(summary) { if (ended) return; cleanup(); api.end(summary ? { summary: summary } : {}); }
 
     function maybeNudge(key, due) {
       if (nudged[key] || !due) return;
@@ -1254,61 +1247,8 @@ window.FF = window.FF || {};
 
     function showEnd(gs, v) {
       finishedShown = true;
-      if (board) board.destroy();
-      board = null;
-      globe.idle();
-      ring.idle();
-      FF.ui.clear(f.panel);
-      f.root.classList.add('is-recap');
-      var res = gs.result || { rows: [] };
-      var rows = res.rows || [];
-      var box = FF.ui.div('gs-recap gs-recap--room');
-      var top = rows[0];
-      var meWon = top && top.uid === v.uid && !(rows[1] && rows[1].place === 1);
-      box.appendChild(FF.ui.el('h2', { class: 'gs-h gs-h--xl' }, meWon ? t('gsYouWin', 'You claimed the crown!') : top ? t('gsWinner', '{name} claims the crown!', { name: who(top.uid).name }) : t('gsOver', 'Game over')));
-      var podium = FF.ui.div('gs-podium');
-      [1, 0, 2].forEach(function (i) {
-        var r = rows[i];
-        if (!r) return;
-        var col = FF.ui.div('gs-podium__col gs-podium__col--' + (i + 1));
-        var ava = FF.ui.span('gs-podium__ava');
-        ava.appendChild(FF.Players.avatarEl(who(r.uid), ''));
-        col.appendChild(ava);
-        col.appendChild(FF.ui.span('gs-podium__name', who(r.uid).name));
-        col.appendChild(FF.ui.span('gs-podium__pts', FF.util.formatNumber(r.points || 0)));
-        var step = FF.ui.div('gs-podium__step');
-        step.appendChild(FF.ui.span('', String(r.place || i + 1)));
-        col.appendChild(step);
-        podium.appendChild(col);
-      });
-      box.appendChild(podium);
-      var list = FF.ui.el('ol', { class: 'gs-board-list gs-board-list--big' });
-      rows.forEach(function (r) {
-        var li = FF.ui.el('li', { class: 'gs-row' + (r.uid === v.uid ? ' is-me' : '') });
-        li.appendChild(FF.ui.span('gs-row__place', String(r.place)));
-        var ava = FF.ui.span('gs-row__ava');
-        ava.appendChild(FF.Players.avatarEl(who(r.uid), ''));
-        li.appendChild(ava);
-        var nm = FF.ui.span('gs-row__name');
-        nm.appendChild(FF.ui.span('', who(r.uid).name));
-        var bits = [t('qmRightOf', '{c}/{a} right', { c: r.right || 0, a: gs.total })];
-        if (r.best > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: r.best }));
-        nm.appendChild(FF.ui.span('gs-row__meta', bits.join(' · ')));
-        li.appendChild(nm);
-        li.appendChild(FF.ui.span('gs-row__pts', FF.util.formatNumber(r.points || 0)));
-        list.appendChild(li);
-      });
-      box.appendChild(list);
-      var go = FF.ui.el('button', { type: 'button', class: 'gs-btn gs-btn--go gs-btn--big' });
-      go.appendChild(FF.Icons.icon('trophy'));
-      go.appendChild(FF.ui.span('', t('srtSeeScores', 'See scores')));
-      go.addEventListener('click', function () { api.audio.play('click'); finish(); });
-      box.appendChild(go);
-      f.panel.appendChild(box);
-      api.audio.play(meWon ? 'winner' : 'roundEnd');
-      if (meWon && animationsOn() && FF.Confetti) FF.Confetti.burst(100);
-      if (FF.Nav && FF.Nav.focusFirst) FF.Nav.focusFirst(box);
-      if (!autoScores) autoScores = setTimeout(finish, AUTO_SCORES_MS);
+      var rows = (gs.result || { rows: [] }).rows || [];
+      finish(roomSummary(rows, gs.total, v.uid, who));
     }
 
     render();
@@ -1351,6 +1291,7 @@ window.FF = window.FF || {};
     modes: ['solo', 'turn'],
     defaultMode: 'solo',
     leaderboard: true,
+    setup: true,
     howToPlay: [
       'The globe spins, slows down and lands on a country, which lights up in gold.',
       'Spell the country’s name with the letter tiles: tap a tile to place it, tap a placed letter to send it back. Undo, Clear, then Submit.',
@@ -1367,17 +1308,22 @@ window.FF = window.FF || {};
       // One number decides the whole deal, drawn first so a challenge deals the same everywhere.
       var seed = Math.floor(rand0() * 4294967296);
       if (api.config.daily || api.config.challenge) { play(api, R.STANDARD, seed); return; }
-      setupScreen(api, function (cfg) {
-        if (!stillShown(api)) return;
-        if (!R.isStandard(cfg)) api.config.customRules = true;
-        play(api, cfg, seed);
+      FF.GameUI.setupOrReplay(api, {
+        key: SETUP_KEY, sanitize: sanitizeSetup,
+        show: function (go) { setupScreen(api, go); },
+        play: function (cfg) {
+          if (!stillShown(api)) return;
+          FF.GameLength.apply(api, cfg);
+          if (!R.isStandard(cfg)) api.config.customRules = true;
+          play(api, cfg, seed);
+        }
       });
     }
   });
 
   /* Shared with Logo Rush (js/games/logoRush.js), which wears the same arcade look. */
   FF.GeoSpinGame = {
-    summary: summary, fields: fields, letterBoard: letterBoard, choiceBoard: choiceBoard,
+    summary: summary, fields: fields, endSummary: endSummary, roomSummary: roomSummary, sanitizeSetup: sanitizeSetup, letterBoard: letterBoard, choiceBoard: choiceBoard,
     soundButtons: soundButtons, timerRing: timerRing, glyph: glyph, chip: chip, levelChip: levelChip, countUp: countUp
   };
 })();

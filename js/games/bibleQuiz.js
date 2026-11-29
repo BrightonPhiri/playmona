@@ -36,7 +36,7 @@ window.FF = window.FF || {};
   var MIN_LEVEL_POOL = 12;    // fewer than this at a level: use every level
   var MIN_POOL = 4;
   var ORDER_EXTRA_SECS = 10;  // ordering takes more taps
-  var STANDARD = { topics: [], level: 'family', types: [] };   // empty list = all
+  var STANDARD = { topics: [], level: 'family', types: [], timer: FF.util.DEFAULT_TIMER };   // empty list = all; timer in seconds, 0 = off
   var SEEN_KEY = 'bibleQuizSeen';
   var SEEN_MAX = 1500;
   var SETUP_KEY = 'bibleQuiz:setup';
@@ -55,12 +55,15 @@ window.FF = window.FF || {};
     var wantT = setOf(Array.isArray(s.types) ? s.types : []);
     var types = TYPES.filter(function (k) { return wantT[k]; });
     if (types.length === TYPES.length) types = [];
-    return { topics: topics, level: LEVELS.indexOf(s.level) !== -1 ? s.level : STANDARD.level, types: types };
+    return { topics: topics, level: LEVELS.indexOf(s.level) !== -1 ? s.level : STANDARD.level, types: types, timer: FF.util.secondsOr(s.timer, STANDARD.timer) };
   }
+
+  /* The game's own setup: the rules plus how long it lasts (length and clock). Never part of whether a run is standard. */
+  function sanitizeSetup(s) { return FF.GameLength.sanitizeSetup(sanitize, s); }
 
   function isStandard(s) {
     var c = sanitize(s);
-    return !c.topics.length && !c.types.length && c.level === STANDARD.level;
+    return !c.topics.length && !c.types.length && c.level === STANDARD.level && c.timer === STANDARD.timer;
   }
 
   /* Kids plays kids questions; Family adds the family ones; Scholar drops the kids ones. */
@@ -240,6 +243,40 @@ window.FF = window.FF || {};
     return bits.join(' · ');
   }
 
+  /* What the end screen shows (FF.EndScreen). Pure. totals: { c, a, topics: { id: { c, a } } };
+     stats[id] = { right, played, best, fastest (ms) }; verses: the questions whose verses came up.
+     room: in an online match the platform's headline names the winner, so this phone's own
+     line drops to the note rather than sitting above a podium someone else tops. */
+  function endSummary(cfg, totals, scorers, stats, verses, room) {
+    var mine = t('qmRecapTitle', '{c} of {a} right', { c: totals.c, a: totals.a });
+    var s = {
+      kicker: summary(cfg),
+      ring: { value: totals.a ? totals.c / totals.a : 0, label: t('bqRecapRing', 'Right') }
+    };
+    if (room) s.note = mine; else s.headline = mine;
+    var parts = FF.GameUI.quizPlayerParts(scorers, stats);
+    if (parts.stats) s.stats = parts.stats;
+    if (parts.lines) s.lines = parts.lines;
+    var ids = Object.keys(totals.topics || {});
+    var byTopic = ids.length > 1;
+    var met = verses && verses.length;
+    if (byTopic || met) {
+      s.panel = {
+        title: byTopic && met ? t('bqPanelBoth', 'By topic and verses') : byTopic ? t('qmByTopic', 'By topic') : t('bqVersesMet', 'Verses from this game'),
+        draw: function (body) {
+          if (byTopic) FF.GameUI.breakdownRows(body, totals.topics, topicBadge, topicName);
+          if (met) {
+            if (byTopic) body.appendChild(FF.ui.el('h3', { class: 'end-panel__h' }, t('bqVersesMet', 'Verses from this game')));
+            var vbox = FF.ui.div('bq-verses');
+            verses.forEach(function (q) { vbox.appendChild(scriptureCard({ ref: q.ref, verse: q.verse })); });
+            body.appendChild(vbox);
+          }
+        }
+      };
+    }
+    return s;
+  }
+
   /* ================= device helpers ================= */
 
   function rand0() { return FF._rand ? FF._rand() : Math.random(); }
@@ -320,7 +357,9 @@ window.FF = window.FF || {};
     if (FF.GameLength && FF.GameLength.pause) FF.GameLength.pause();
     var items = data().items;
     var saved = store().get(SETUP_KEY, null);
-    var gs = sanitize(saved || STANDARD);
+    var gs = sanitizeSetup(saved || STANDARD);
+    var lengthChoice = { length: gs.length, clock: gs.clock };
+    var timer = gs.timer;
     // While choosing, the lists hold every chosen id (empty "all" is spelled out).
     var chosenTopics = setOf(gs.topics);
     var chosenTypes = setOf(gs.types.length ? gs.types : TYPES);
@@ -337,7 +376,12 @@ window.FF = window.FF || {};
       options: LEVELS.map(function (l) { return { label: levelName(l), value: l }; }),
       onChange: function (v) { level = v; sync(); }
     }), t('bqLevelDesc2', 'Kids keeps to the best-known stories. Bible scholar digs deeper. Expert: spell the answers to Who said it? and Finish the verse with letter tiles.')));
+    var timerRow = FF.GameUI.timerRow(t('bqTimePerQuestion', 'Time per question'), timer, function (s) { timer = s; sync(); });
+    if (timerRow) levelBox.appendChild(timerRow);
     stage.appendChild(levelBox);
+
+    stage.appendChild(FF.ui.el('h3', { class: 'bq-setup__h' }, t('gameLength', 'Game length')));
+    stage.appendChild(FF.GameLength.picker(lengthChoice));
 
     // Kinds of question
     stage.appendChild(FF.ui.el('h3', { class: 'bq-setup__h' }, t('bqKinds', 'Kinds of question')));
@@ -396,7 +440,7 @@ window.FF = window.FF || {};
       class: 'btn-lg btn-ghost', icon: 'restart',
       onClick: function () {
         api.audio.play('click');
-        try { store().set(SETUP_KEY, sanitize(STANDARD)); } catch (e) { /* storage full */ }
+        try { store().set(SETUP_KEY, sanitizeSetup(STANDARD)); } catch (e) { /* storage full */ }
         setupScreen(api, onGo);     // redraw, so every control shows the standard choice
       }
     }));
@@ -414,10 +458,10 @@ window.FF = window.FF || {};
     root.appendChild(stage);
 
     function current() {
-      return sanitize({
+      return sanitizeSetup({
         topics: Object.keys(chosenTopics),
         types: TYPES.filter(function (k) { return chosenTypes[k]; }),
-        level: level
+        level: level, timer: timer, length: lengthChoice.length, clock: lengthChoice.clock
       });
     }
 
@@ -482,7 +526,7 @@ window.FF = window.FF || {};
     var stats = {};      // entityId -> { c, a, fastest, topics: { id: { c, a } } }
     var fifty = {};      // entityId -> 50:50s left
     var totals = { c: 0, a: 0, topics: {} };
-    var verses = [];     // verses met this game, for the recap
+    var verses = [];     // verses met this game, for the end screen
     scorers.forEach(function (e) { stats[e.id] = { c: 0, a: 0, fastest: null, topics: {} }; fifty[e.id] = 1; });
 
     var race = racing ? FF.Race.forGame(api, {
@@ -493,8 +537,6 @@ window.FF = window.FF || {};
     var offSettle = race ? race.onSettle(function (payload) {
       api.shell.hideTimer();
       api.shell.setOnTick(null);
-      totals.a++;
-      if (payload && payload.winnerId) totals.c++;
       race.showResult(payload, {
         answerText: answerText(current),
         isLast: race.isLastRound(round, rounds),
@@ -535,7 +577,7 @@ window.FF = window.FF || {};
       var entity = racing ? scorers[0] : scorers[round % n];
       var double = isDouble(round, racing);
       var opening = race ? race.beginRound(round) : null;
-      var base = config.timer != null ? Number(config.timer) : 20;
+      var base = FF.util.secondsOr(cfg && cfg.timer, STANDARD.timer);
       var spell = !racing && cfg && cfg.level === 'expert' && spellable(q);
       var seconds = racing ? 0 : (base > 0 ? base + (q.type === 'order' ? ORDER_EXTRA_SECS : 0) + (spell ? SPELL_EXTRA_SECS : 0) : 0);
       var started = Date.now();
@@ -682,6 +724,7 @@ window.FF = window.FF || {};
           // The race decides the round. Show what this player chose and wait.
           btns.forEach(function (b, i) { b.disabled = true; if (i === idx) FF.GameUI.markOption(b, 'picked'); });
           if (order) order.lock();
+          tally(entity.id, q, correct, timeout ? null : secs);   // this phone's own answers feed its end screen
           race.submit(q.type === 'order' ? (placed || []).join(',') : idx, correct, ms, { value: points(correct, ms, false) });
           after.appendChild(FF.GameUI.feedback('info', t('bqLockedIn', 'Answer locked in. Waiting for everyone…')));
           return;
@@ -800,11 +843,12 @@ window.FF = window.FF || {};
     function finish() {
       if (offSettle) offSettle();
       api.shell.hideTimer();
-      if (race) { race.end(); end(); return; }
-      recap();
+      if (race) race.end();   // the room ranks the rows; the summary below is this phone's own game
+      var quiz = FF.GameUI.quizStats(api, scorers, stats);
+      end(endSummary(cfg, totals, scorers, quiz, verses, !!race));
     }
 
-    function end() {
+    function end(summary) {
       var res = api.scoring.results ? api.scoring.results() : null;
       var ranked = (res && res.results) || [];
       var best = 0;
@@ -813,76 +857,12 @@ window.FF = window.FF || {};
         if (r.bestStreak > best) best = r.bestStreak;
         if (r.fastest != null && (fastest == null || r.fastest < fastest)) fastest = r.fastest;
       });
-      api.audio.play('winner');
       api.end({
         results: ranked, winnerId: res ? res.winnerId : null,
         bestStreak: best, fastest: fastest,
-        quizCorrect: totals.c, quizAnswered: totals.a
+        quizCorrect: totals.c, quizAnswered: totals.a,
+        summary: summary
       });
-    }
-
-    // How everyone did, by topic, and the verses met, before the results.
-    function recap() {
-      var root = api.shell.root;
-      FF.ui.clear(root);
-      var stage = FF.GameUI.stage({ className: 'qm-recap bq-recap' });
-      var pct = totals.a ? Math.round(totals.c / totals.a * 100) : 0;
-      var ring = FF.ui.div('qm-ring');
-      ring.style.setProperty('--p', String(pct));
-      ring.appendChild(FF.ui.span('qm-ring__num', pct + '%'));
-      stage.appendChild(ring);
-      stage.appendChild(FF.GameUI.kicker(t('bqRecapKicker', 'Bible Quiz recap')));
-      stage.appendChild(FF.GameUI.prompt(t('qmRecapTitle', '{c} of {a} right', { c: totals.c, a: totals.a }), 'xl'));
-
-      var people = FF.ui.el('ul', { class: 'qm-people' });
-      scorers.slice().sort(function (a, b) {
-        return (api.scoring.get(b.id) || 0) - (api.scoring.get(a.id) || 0);
-      }).forEach(function (e) {
-        var s = stats[e.id];
-        var li = FF.ui.el('li', { class: 'qm-person' });
-        var ava = FF.ui.span('qm-person__ava');
-        ava.appendChild(FF.Players.avatarEl(e, ''));
-        li.appendChild(ava);
-        var who = FF.ui.div('qm-person__who');
-        who.appendChild(FF.ui.span('qm-person__name', e.name || t('playerLabel', 'Player')));
-        var rec = (api.scoring.record && api.scoring.record(e.id)) || {};
-        var bits = [t('qmRightOf', '{c}/{a} right', { c: s.c, a: s.a })];
-        if (rec.bestStreak > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: rec.bestStreak }));
-        if (s.fastest != null) bits.push(t('qmFastest', 'fastest {s}s', { s: s.fastest.toFixed(1) }));
-        who.appendChild(FF.ui.span('qm-person__meta', bits.join(' · ')));
-        li.appendChild(who);
-        li.appendChild(FF.ui.span('qm-person__score', FF.util.formatNumber(api.scoring.get(e.id) || 0)));
-        people.appendChild(li);
-      });
-      stage.appendChild(people);
-
-      var ids = Object.keys(totals.topics);
-      if (ids.length > 1) {
-        stage.appendChild(FF.ui.el('h3', { class: 'qm-recap__h' }, t('qmByTopic', 'By topic')));
-        var listBox = FF.ui.div('qm-bytopic');
-        ids.sort(function (a, b) { return totals.topics[b].a - totals.topics[a].a; }).forEach(function (id) {
-          var x = totals.topics[id];
-          var row = FF.ui.div('qm-bytopic__row');
-          row.appendChild(topicBadge(id));
-          var m = FF.GameUI.meter(x.a ? x.c / x.a : 0);
-          m.classList.add('qm-bytopic__meter');
-          m.setAttribute('aria-label', topicName(id));
-          row.appendChild(m);
-          row.appendChild(FF.ui.span('qm-bytopic__n', x.c + '/' + x.a));
-          listBox.appendChild(row);
-        });
-        stage.appendChild(listBox);
-      }
-
-      if (verses.length) {
-        stage.appendChild(FF.ui.el('h3', { class: 'qm-recap__h' }, t('bqVersesMet', 'Verses from this game')));
-        var vbox = FF.ui.div('bq-verses');
-        verses.forEach(function (q) { vbox.appendChild(scriptureCard({ ref: q.ref, verse: q.verse })); });
-        stage.appendChild(vbox);
-      }
-      stage.appendChild(FF.GameUI.action(t('seeResults', 'See results'), function () { end(); }, { icon: 'trophy' }));
-      root.appendChild(stage);
-      if (FF.Nav && FF.Nav.focusFirst) FF.Nav.focusFirst(stage);
     }
 
     render();
@@ -895,6 +875,7 @@ window.FF = window.FF || {};
     STREAK_EVERY: STREAK_EVERY, STREAK_BONUS: STREAK_BONUS, MIN_POOL: MIN_POOL,
     sanitize: sanitize, isStandard: isStandard, pool: pool, rng: rng, prepare: prepare,
     deal: deal, isRightOrder: isRightOrder, points: points, isDouble: isDouble, summary: summary,
+    sanitizeSetup: sanitizeSetup, endSummary: endSummary,
     SPELL_BONUS: SPELL_BONUS, SPELL_EXTRA_SECS: SPELL_EXTRA_SECS, spellable: spellable, checkSpelled: checkSpelled
   };
 
@@ -902,6 +883,7 @@ window.FF = window.FF || {};
     id: 'bibleQuiz',
     featured: true,
     name: 'Bible Quiz',
+    setup: true,
     description: 'Over 400 questions from Genesis to Revelation: finish the verse, who said it, put the story in order, and more.',
     category: 'bible',
     icon: '📖',
@@ -923,10 +905,15 @@ window.FF = window.FF || {};
       if (racingNow()) FF.Random.seed(FF.Random.roundSeed(FF.Room.current().meta.seed, api.def.id, 'deck'));
       var seed = Math.floor(rand0() * 4294967296);
       if (racingNow() || api.config.daily || api.config.challenge) { play(api, STANDARD, seed); return; }
-      setupScreen(api, function (cfg) {
-        if (!stillShown(api)) return;
-        if (!isStandard(cfg)) api.config.customRules = true;
-        play(api, cfg, seed);
+      FF.GameUI.setupOrReplay(api, {
+        key: SETUP_KEY, sanitize: sanitizeSetup,
+        show: function (go) { setupScreen(api, go); },
+        play: function (cfg) {
+          if (!stillShown(api)) return;
+          FF.GameLength.apply(api, cfg);
+          if (!isStandard(cfg)) api.config.customRules = true;
+          play(api, cfg, seed);
+        }
       });
     }
   });

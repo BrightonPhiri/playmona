@@ -207,7 +207,8 @@ window.FF = window.FF || {};
     OPTIONS: OPTIONS, FLASH_MS: FLASH_MS, TYPE_EXTRA_SECS: TYPE_EXTRA_SECS,
     sanitize: sanitize, isStandard: isStandard, itemsFor: itemsFor, rng: rng, shuffle: shuffle,
     options: options, spellName: spellName, key: key, deal: deal, checker: checker, sharedTopic: sharedTopic,
-    points: points, roomPoints: roomPoints, photoSrc: photoSrc, closeupSrc: closeupSrc, legacyTopic: legacyTopic
+    points: points, roomPoints: roomPoints, photoSrc: photoSrc, closeupSrc: closeupSrc, legacyTopic: legacyTopic,
+    endSummary: endSummary
   };
 
   /* ================= screen helpers ================= */
@@ -281,6 +282,54 @@ window.FF = window.FF || {};
     var bits = [topicName(cfg.topic), levelName(cfg.level), timeName(cfg.time)];
     if (cfg.twist !== 'none') bits.push(twistName(cfg.twist));
     return bits.join(' · ');
+  }
+
+  function topicChip(id) {
+    var badge = FF.ui.span('gi-chip');
+    badge.appendChild(FF.Icons.icon(topicIcon(id)));
+    badge.appendChild(FF.ui.span('', topicName(id)));
+    return badge;
+  }
+
+  /* What the end screen shows (FF.EndScreen). Pure. totals: { c, a, topics: { id: { c, a } } };
+     stats[id] = { right, played, best, fastest (ms) }; missed: the pictures to learn.
+     room: in an online match the platform's headline names the winner, so this phone's own
+     line drops to the note rather than sitting above a podium someone else tops. */
+  function endSummary(cfg, totals, scorers, stats, missed, room) {
+    var mine = t('giRecapTitle', '{c} of {a} right', { c: totals.c, a: totals.a });
+    var s = {
+      kicker: summary(cfg),
+      ring: { value: totals.a ? totals.c / totals.a : 0, label: t('giRecapRing', 'Right') }
+    };
+    if (room) s.note = mine; else s.headline = mine;
+    var parts = FF.GameUI.quizPlayerParts(scorers, stats);
+    if (parts.stats) s.stats = parts.stats;
+    if (parts.lines) s.lines = parts.lines;
+    var ids = Object.keys(totals.topics || {});
+    var byTopic = ids.length > 1;
+    var learn = missed && missed.length;
+    if (byTopic || learn) {
+      s.panel = {
+        title: byTopic && learn ? t('giPanelBoth', 'By topic and pictures to learn') : byTopic ? t('giByTopic', 'By topic') : t('giToLearn', 'Pictures to learn'),
+        draw: function (body) {
+          if (byTopic) FF.GameUI.breakdownRows(body, totals.topics, topicChip, topicName);
+          if (learn) {
+            if (byTopic) body.appendChild(FF.ui.el('h3', { class: 'end-panel__h' }, t('giToLearn', 'Pictures to learn')));
+            var list = FF.ui.el('ul', { class: 'end-learn' });
+            missed.slice(0, 12).forEach(function (item) {
+              var li = FF.ui.el('li', {});
+              var thumb = FF.ui.span('end-learn__thumb');
+              thumb.appendChild(photoImg(photoSrc(item), 'end-learn__img', thumb));
+              li.appendChild(thumb);
+              li.appendChild(FF.ui.span('', String(item.name).replace(/­/g, '')));
+              list.appendChild(li);
+            });
+            body.appendChild(list);
+          }
+        }
+      };
+    }
+    return s;
   }
 
   function seenSet(topic, need) {
@@ -608,8 +657,6 @@ window.FF = window.FF || {};
       clearTimers();
       api.shell.hideTimer();
       api.shell.setOnTick(null);
-      totals.a++;
-      if (payload && payload.winnerId) totals.c++;
       race.showResult(payload, {
         answerText: current ? String(current.item.name).replace(/­/g, '') : null,
         isLast: race.isLastRound(round, rounds),
@@ -751,6 +798,7 @@ window.FF = window.FF || {};
 
         if (race) {
           btns.forEach(function (b, i) { b.disabled = true; if (i === idx) FF.GameUI.markOption(b, 'picked'); });
+          tally(entity.id, item, correct, timeout ? null : secs);   // this phone's own answers feed its end screen
           race.submit(idx, !!correct, ms, { value: correct ? roomPoints(FF.Race.msSinceOpen ? FF.Race.msSinceOpen() : ms, cfg.level) : 0 });
           after.appendChild(FF.GameUI.feedback('info', t('bqLockedIn', 'Answer locked in. Waiting for everyone…')));
           return;
@@ -800,11 +848,12 @@ window.FF = window.FF || {};
       clearTimers();
       if (offSettle) offSettle();
       api.shell.hideTimer();
-      if (race) { race.end(); end(); return; }
-      recap();
+      if (race) race.end();   // the room ranks the rows; the summary below is this phone's own game
+      var quiz = FF.GameUI.quizStats(api, scorers, stats);
+      end(endSummary(cfg, totals, scorers, quiz, missed, !!race));
     }
 
-    function end() {
+    function end(summary) {
       var res = api.scoring.results ? api.scoring.results() : null;
       var ranked = (res && res.results) || [];
       var best = 0;
@@ -813,86 +862,12 @@ window.FF = window.FF || {};
         if (x.bestStreak > best) best = x.bestStreak;
         if (x.fastest != null && (fastest == null || x.fastest < fastest)) fastest = x.fastest;
       });
-      api.audio.play('winner');
       api.end({
         results: ranked, winnerId: res ? res.winnerId : null,
         bestStreak: best, fastest: fastest,
-        quizCorrect: totals.c, quizAnswered: totals.a
+        quizCorrect: totals.c, quizAnswered: totals.a,
+        summary: summary
       });
-    }
-
-    function recap() {
-      var root = api.shell.root;
-      FF.ui.clear(root);
-      var stage = FF.GameUI.stage({ className: 'gi qm-recap gi-recap' });
-      var pct = totals.a ? Math.round(totals.c / totals.a * 100) : 0;
-      var ring = FF.ui.div('qm-ring');
-      ring.style.setProperty('--p', String(pct));
-      ring.appendChild(FF.ui.span('qm-ring__num', pct + '%'));
-      stage.appendChild(ring);
-      stage.appendChild(FF.GameUI.kicker(t('giRecapKicker', 'Guess It! recap')));
-      stage.appendChild(FF.GameUI.prompt(t('giRecapTitle', '{c} of {a} right', { c: totals.c, a: totals.a }), 'xl'));
-      stage.appendChild(FF.ui.el('p', { class: 'qm-pick__summary' }, summary(cfg)));
-
-      var people = FF.ui.el('ul', { class: 'qm-people' });
-      scorers.slice().sort(function (a, b) {
-        return (api.scoring.get(b.id) || 0) - (api.scoring.get(a.id) || 0);
-      }).forEach(function (e) {
-        var s = stats[e.id];
-        var li = FF.ui.el('li', { class: 'qm-person' });
-        var ava = FF.ui.span('qm-person__ava');
-        ava.appendChild(FF.Players.avatarEl(e, ''));
-        li.appendChild(ava);
-        var who = FF.ui.div('qm-person__who');
-        who.appendChild(FF.ui.span('qm-person__name', e.name || t('playerLabel', 'Player')));
-        var rc = (api.scoring.record && api.scoring.record(e.id)) || {};
-        var bits = [t('qmRightOf', '{c}/{a} right', { c: s.c, a: s.a })];
-        if (rc.bestStreak > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: rc.bestStreak }));
-        if (s.fastest != null) bits.push(t('qmFastest', 'fastest {s}s', { s: s.fastest.toFixed(1) }));
-        who.appendChild(FF.ui.span('qm-person__meta', bits.join(' · ')));
-        li.appendChild(who);
-        li.appendChild(FF.ui.span('qm-person__score', FF.util.formatNumber(api.scoring.get(e.id) || 0)));
-        people.appendChild(li);
-      });
-      stage.appendChild(people);
-
-      var ids = Object.keys(totals.topics);
-      if (ids.length > 1) {
-        stage.appendChild(FF.ui.el('h3', { class: 'qm-recap__h' }, t('giByTopic', 'By topic')));
-        var listBox = FF.ui.div('qm-bytopic');
-        ids.sort(function (a, b) { return totals.topics[b].a - totals.topics[a].a; }).forEach(function (id) {
-          var x = totals.topics[id];
-          var row = FF.ui.div('qm-bytopic__row');
-          var badge = FF.ui.span('gi-chip');
-          badge.appendChild(FF.Icons.icon(topicIcon(id)));
-          badge.appendChild(FF.ui.span('', topicName(id)));
-          row.appendChild(badge);
-          var m = FF.GameUI.meter(x.a ? x.c / x.a : 0);
-          m.classList.add('qm-bytopic__meter');
-          m.setAttribute('aria-label', topicName(id));
-          row.appendChild(m);
-          row.appendChild(FF.ui.span('qm-bytopic__n', x.c + '/' + x.a));
-          listBox.appendChild(row);
-        });
-        stage.appendChild(listBox);
-      }
-
-      if (missed.length) {
-        stage.appendChild(FF.ui.el('h3', { class: 'qm-recap__h' }, t('giToLearn', 'Pictures to learn')));
-        var learn = FF.ui.el('ul', { class: 'gi-learn' });
-        missed.slice(0, 12).forEach(function (item) {
-          var li = FF.ui.el('li', { class: 'gi-learn__item' });
-          var th = FF.ui.div('gi-learn__thumb');
-          th.appendChild(photoImg(photoSrc(item), 'gi-learn__img', th));
-          li.appendChild(th);
-          li.appendChild(FF.ui.span('gi-learn__name', String(item.name).replace(/­/g, '')));
-          learn.appendChild(li);
-        });
-        stage.appendChild(learn);
-      }
-      stage.appendChild(FF.GameUI.action(t('seeResults', 'See results'), function () { end(); }, { icon: 'trophy' }));
-      root.appendChild(stage);
-      if (FF.Nav && FF.Nav.focusFirst) FF.Nav.focusFirst(stage);
     }
 
     render();

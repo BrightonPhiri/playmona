@@ -4,7 +4,7 @@
    same puzzle at the same instant, plays it alone and banks its
    own score (FF.Race 'parallel' mode). While a round runs each
    phone sees who has finished; between rounds the whole room
-   sees one standings screen, and a podium at the end.
+   sees one standings screen, and the shared end screen at the end.
 
    A game supplies only its puzzle:
 
@@ -18,7 +18,8 @@
                   stop: fn };      // the clock ran out: freeze, return the result so far
        },                          // call ctx.done({ value, ...stats }) on finishing
        describe: function (n) { return { kind: 'card', text: '...' }; },
-       detail: function (answer) { return '8 moves'; }   // one line per player
+       detail: function (answer) { return '8 moves'; },  // one line per player
+       summary: function () { return {...}; }            // optional: this phone's own end-screen summary
      });
    ============================================================ */
 window.FF = window.FF || {};
@@ -30,7 +31,6 @@ window.FF = window.FF || {};
   // score lands before the round closes for everyone.
   var GRACE_SECS = 4;
   var STANDINGS_MS = 6000;
-  var PODIUM_MS = 8000;
   // Fields the race itself keeps on every answer; a game's stats never replace them.
   var RESERVED = { choice: true, correct: true, ms: true, out: true };
 
@@ -204,13 +204,13 @@ window.FF = window.FF || {};
       var name = FF.ui.span('pp-row__name', p.me ? t('you', 'You') : p.name);
       if (o.moved > 0) name.appendChild(FF.ui.span('pp-row__up', t('qtMovedUp', 'up {n}', { n: o.moved })));
       who.appendChild(name);
-      if (!o.plain) who.appendChild(FF.ui.span('pp-row__detail', detailOf(p.answer)));
+      who.appendChild(FF.ui.span('pp-row__detail', detailOf(p.answer)));
       r.appendChild(who);
       if (o.status) {
         r.appendChild(FF.ui.span('pp-row__pts', p.done ? FF.util.formatNumber(p.value) : ''));
       } else {
         var pts = FF.ui.span('pp-row__pts', FF.util.formatNumber(o.points || 0));
-        if (!o.plain) pts.appendChild(FF.ui.span('pp-row__gain', '+' + FF.util.formatNumber(o.gain || 0)));
+        pts.appendChild(FF.ui.span('pp-row__gain', '+' + FF.util.formatNumber(o.gain || 0)));
         r.appendChild(pts);
       }
       return r;
@@ -356,57 +356,16 @@ window.FF = window.FF || {};
 
     /* ---------- the end ---------- */
 
+    // The shared end screen draws the room's podium and points; the game's own summary goes under it.
     function podium() {
       if (over) return;
       stopRound();
       over = true;
-      var scores = FF.Race.scores();
-      var order = people(null).map(function (p) {
-        return { id: p.uid, name: p.name, avatar: p.avatar, photo: p.photo, color: p.color, me: p.uid === meId, points: scores[p.uid] || 0 };
-      }).sort(function (a, b) { return b.points - a.points || (a.id < b.id ? -1 : 1); });
       FF.Race.syncScoring();
       api.shell.updateScores();
       if (offSettle) { offSettle(); offSettle = null; }
       FF.Race.end();
-
-      FF.ui.clear(root);
-      var wrap = FF.ui.div('pp-screen pp-screen--final');
-      var top = order[0];
-      if (order.length > 1) {
-        wrap.appendChild(FF.ui.el('h2', { class: 'pp-title', role: 'status' }, top.me ? t('qtChampionYou', 'You are the champion!') : t('qtChampion', '{name} wins!', { name: top.name })));
-        var stand = FF.ui.div('pp-podium');
-        [order[1], order[0], order[2]].forEach(function (p, k) {
-          if (!p) return;
-          var place = [2, 1, 3][k];
-          var step = FF.ui.div('pp-step pp-step--' + place);
-          step.appendChild(FF.Players.avatarEl(p, 'pp-step__ava'));
-          step.appendChild(FF.ui.span('pp-step__name', p.me ? t('you', 'You') : p.name));
-          var block = FF.ui.div('pp-step__block');
-          block.appendChild(FF.ui.el('b', null, String(place)));
-          block.appendChild(FF.ui.span('', FF.util.formatNumber(p.points)));
-          step.appendChild(block);
-          stand.appendChild(step);
-        });
-        wrap.appendChild(stand);
-        setTimeout(function () {
-          if (!wrap.isConnected) return;
-          api.audio.play('winner');
-          if (!reduceMotion() && FF.Confetti) FF.Confetti.rain(140);
-        }, 900);
-      } else {
-        wrap.appendChild(FF.ui.el('p', { class: 'pp-lead' }, t('ppYourScore', 'Your score')));
-        wrap.appendChild(FF.ui.el('h2', { class: 'pp-title' }, FF.util.formatNumber(top ? top.points : 0)));
-      }
-      var board = FF.ui.div('pp-list');
-      order.forEach(function (p, i) {
-        board.appendChild(row({ uid: p.id, name: p.name, avatar: p.avatar, photo: p.photo, color: p.color, me: p.me },
-          { rank: i + 1, points: p.points, plain: true }));
-      });
-      wrap.appendChild(board);
-      wrap.appendChild(FF.Advance.button(t('seeResults', 'See results'), function () {
-        api.end({});
-      }, { class: 'btn-lg', ms: PODIUM_MS }));
-      root.appendChild(wrap);
+      api.end({ summary: opts.summary ? opts.summary() : undefined });
     }
 
     round();

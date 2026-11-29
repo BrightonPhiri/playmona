@@ -133,6 +133,25 @@ window.FF = window.FF || {};
       if (this.timed(cfg) && FF.GameFlow && FF.GameFlow.current) this.start(FF.GameFlow.current);
     },
 
+    /* A saved or typed { length, clock } made safe: a known length, and a clock of 0 (off) up to 120 minutes. */
+    sanitize: function (choice) {
+      choice = choice || {};
+      var mins = Math.round(Number(choice.clock) / 60);
+      return {
+        length: LENGTHS.indexOf(choice.length) !== -1 ? choice.length : 'normal',
+        clock: mins > 0 ? Math.min(MAX_MINUTES, mins) * 60 : 0
+      };
+    },
+
+    /* A game's own setup: its rules (rules(s), the game's sanitize) plus a safe { length, clock }. */
+    sanitizeSetup: function (rules, s) {
+      var c = rules(s);
+      var len = this.sanitize(s);
+      c.length = len.length;
+      c.clock = len.clock;
+      return c;
+    },
+
     /* Start the clock for the game GameFlow just opened. */
     start: function (cur) {
       this.stop();

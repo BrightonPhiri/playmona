@@ -222,6 +222,13 @@ window.FF = window.FF || {};
         hint === undefined ? FF.t('timeLimitDesc', 'Off means no countdown.') : hint);
     },
 
+    /* The seconds a game gives for an answer: in a room the host's lobby choice (api.config.timer), else the
+       game's own setup (cfg.timer); fallback when that is missing. 0 means no countdown. */
+    timerFor: function (api, cfg, fallback) {
+      var inRoom = !!(api && api.config && api.config.room);
+      return FF.util.secondsOr(inRoom ? api.config.timer : cfg && cfg.timer, fallback);
+    },
+
     /* A game's own setup screen, or, for Play again, its saved setup straight away.
        opts: { key, sanitize, show(play), play(cfg) }. The saved setup always goes through sanitize. */
     setupOrReplay: function (api, opts) {
@@ -231,6 +238,73 @@ window.FF = window.FF || {};
       }
       if (saved && typeof saved === 'object') { opts.play(opts.sanitize(saved)); return; }
       opts.show(opts.play);
+    },
+
+    /* "5/8 right · best streak 3 · fastest 1.9s": a player's quiz result on one line (fastest in ms, optional). */
+    rightLine: function (right, played, best, fastest) {
+      var t = FF.t;
+      var bits = [t('qmRightOf', '{c}/{a} right', { c: right, a: played })];
+      if (best > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: best }));
+      if (fastest != null) bits.push(t('qmFastest', 'fastest {s}s', { s: (fastest / 1000).toFixed(1) }));
+      return bits.join(' · ');
+    },
+
+    /* An online match's rows (uid, right, best) as end-screen lines keyed by uid. */
+    roomLines: function (rows, total) {
+      var lines = {};
+      rows.forEach(function (r) { lines[r.uid] = FF.GameUI.rightLine(r.right || 0, total, r.best); });
+      return lines;
+    },
+
+    /* The player part of a quiz-style summary. One player: stat tiles (best streak, fastest).
+       Several: a line each, keyed by player id. stats[id] = { right, played, best, fastest (ms) }. */
+    quizPlayerParts: function (scorers, stats) {
+      var t = FF.t;
+      if (scorers.length === 1) {
+        var mine = stats[scorers[0].id] || {};
+        var list = [];
+        if (mine.best > 1) list.push({ icon: 'flame', label: t('gsStatStreak', 'Best streak'), value: String(mine.best) });
+        if (mine.fastest != null) list.push({ icon: 'timer', label: t('gsStatFastest', 'Fastest'), value: t('gsSecondsShort', '{s} s', { s: (mine.fastest / 1000).toFixed(1) }) });
+        return list.length ? { stats: list } : {};
+      }
+      var lines = {};
+      scorers.forEach(function (e) {
+        var st = stats[e.id] || { right: 0, played: 0 };
+        lines[e.id] = FF.GameUI.rightLine(st.right, st.played, st.best, st.fastest);
+      });
+      return { lines: lines };
+    },
+
+    /* A quiz game's per-player counts (c right, a played, fastest in seconds) in the shape quizPlayerParts reads,
+       with each player's best streak from the scoring record. Fastest becomes ms.
+       This runs inside a game's finish(), before api.end, so a scorer the game never counted
+       comes back as zeroes: a throw here would leave the player with no end screen at all. */
+    quizStats: function (api, scorers, stats) {
+      var out = {};
+      scorers.forEach(function (e) {
+        var st = (stats || {})[e.id] || { c: 0, a: 0, fastest: null };
+        var rec = (api.scoring.record && api.scoring.record(e.id)) || {};
+        out[e.id] = { right: st.c, played: st.a, best: rec.bestStreak, fastest: st.fastest == null ? null : st.fastest * 1000 };
+      });
+      return out;
+    },
+
+    /* "By topic" rows for an end screen panel: one per category, busiest first, each a badge (badge(id)),
+       a meter labelled name(id) and "right/played". byId[id] = { c, a }. */
+    breakdownRows: function (body, byId, badge, name) {
+      var list = FF.ui.div('qm-bytopic');
+      Object.keys(byId).sort(function (a, b) { return byId[b].a - byId[a].a; }).forEach(function (id) {
+        var x = byId[id];
+        var row = FF.ui.div('qm-bytopic__row');
+        row.appendChild(badge(id));
+        var m = FF.GameUI.meter(x.a ? x.c / x.a : 0);
+        m.classList.add('qm-bytopic__meter');
+        m.setAttribute('aria-label', name(id));
+        row.appendChild(m);
+        row.appendChild(FF.ui.span('qm-bytopic__n', x.c + '/' + x.a));
+        list.appendChild(row);
+      });
+      body.appendChild(list);
     },
 
     action: function (label, onClick, opts) {

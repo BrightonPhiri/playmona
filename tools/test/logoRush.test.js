@@ -396,3 +396,67 @@ test('logoRush screen: category buttons only show groups with enough logos, and 
   CATS.concat(['africa']).forEach((c) => assert(cats.indexOf(c) !== -1, c + ' has a button'));
   assertEqual(cats.length, CATS.length + 1, 'each category on one button');
 });
+
+/* ---------- one end screen, one settings screen ---------- */
+
+function loadGame() {
+  const fs = require('fs');
+  const path = require('path');
+  const FF = loadFF(['js/core.js', 'js/i18n.js', 'js/gameUI.js', 'js/gameLength.js'].concat(RULES.slice(1)));
+  FF.__defs = [];
+  FF.registerGame = function (def) { FF.__defs.push(def); };
+  require('vm').runInContext(fs.readFileSync(path.join(__dirname, '../../js/games/logoRush.js'), 'utf8'), FF.__sandbox, { filename: 'logoRush.js' });
+  return FF;
+}
+
+test('logoRush: endSummary carries what the old results screens showed', function () {
+  const FF = loadGame();
+  const G = FF.LogoRushGame;
+  const cfg = FF.LogoRushRules.STANDARD;
+  const solo = [{ id: 'me', name: 'Ben' }];
+  const st = { me: { right: 6, played: 8, best: 3, fastest: 1800 } };
+  const s = G.endSummary(cfg, { right: 6, played: 8 }, solo, st, ['nike']);
+  assertEqual(s.headline, '6 of 8 brands named');
+  assertEqual(s.kicker, G.summary(cfg));
+  assertEqual(s.ring, { value: 0.75, label: 'Named' });
+  assertEqual(s.stats.map(function (x) { return x.label + '=' + x.value; }), ['Best streak=3', 'Fastest=1.8 s']);
+  assert(s.stats.length <= 3, 'a ring leaves room for three stats');
+  assertEqual([typeof s.panel.draw, s.panel.title], ['function', 'Logos to learn']);
+  assert(!s.lines, 'one player has no per-player lines');
+  assert(!G.endSummary(cfg, { right: 8, played: 8 }, solo, st, []).panel, 'nothing missed, no panel');
+  assertEqual(G.endSummary(cfg, { right: 0, played: 0 }, solo, { me: { right: 0, played: 0, best: 0, fastest: null } }, []).ring.value, 0);
+  const two = G.endSummary(cfg, { right: 7, played: 10 }, [{ id: 'a', name: 'Amy' }, { id: 'b', name: 'Ben' }],
+    { a: { right: 5, played: 5, best: 3, fastest: 1900 }, b: { right: 2, played: 5, best: 1, fastest: null } }, []);
+  assertEqual(two.lines.a, '5/5 right · best streak 3 · fastest 1.9s');
+  assertEqual(two.lines.b, '2/5 right');
+  const body = FF.ui.div('');
+  s.panel.draw(body);
+  assert(body.children.length > 0, 'the panel draws something');
+});
+
+test('logoRush: the room ending sends only this game, never its own ranked rows', function () {
+  const FF = loadGame();
+  const rows = [{ uid: 'a', place: 1, points: 90, right: 8, best: 5 }, { uid: 'b', place: 2, points: 40, right: 3, best: 1 }];
+  const who = function (u) { return { name: u === 'a' ? 'Amy' : 'Ben' }; };
+  const s = FF.LogoRushGame.roomSummary(rows, 10, 'a', who);
+  assertEqual(s.headline, 'You win the logo race!');
+  assertEqual([s.lines.a, s.lines.b], ['8/10 right · best streak 5', '3/10 right']);
+  assert(!s.ranked && !s.results && !s.scores, 'no ranked rows of its own');
+  assertEqual(FF.LogoRushGame.roomSummary(rows, 10, 'b', who).headline, 'Amy wins the logo race!');
+  assertEqual(FF.LogoRushGame.roomSummary([], 10, 'b', who).headline, 'Game over');
+});
+
+test('logoRush: has its own setup, with the length in it, and replays the saved one', function () {
+  const FF = loadGame();
+  const def = FF.__defs[0];
+  assertEqual(def.setup, true);
+  const G = FF.LogoRushGame;
+  const c = G.sanitizeSetup({ level: 'hard', length: 'long', clock: 600 });
+  assertEqual([c.level, c.length, c.clock], ['hard', 'long', 600]);
+  assertEqual(G.sanitizeSetup({ length: 'nope', clock: -4 }).length, 'normal');
+  assert(FF.LogoRushRules.isStandard(G.sanitizeSetup({ length: 'long', clock: 300 })), 'the length never makes a run unranked');
+  let seen = null;
+  FF.GameUI = Object.assign({}, FF.GameUI || {}, { setupOrReplay: function (a, o) { seen = o; } });
+  def.start({ config: {}, shell: {} });
+  assertEqual([seen && seen.key, seen && seen.sanitize === G.sanitizeSetup], ['logoRush:setup', true]);
+});

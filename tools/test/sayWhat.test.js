@@ -390,3 +390,66 @@ test('sw online: a screen taken off the page cleans itself up, so it can never e
   assertEqual(unwatched > 0, true, 'it stops following the room');
   assertEqual(ends, 0, 'and it never calls api.end for whatever game runs now');
 });
+
+/* ---------- one end screen, one settings screen ---------- */
+
+function loadGame() {
+  const fs = require('fs');
+  const path = require('path');
+  const FF = loadFF(['js/core.js', 'js/i18n.js', 'js/gameUI.js'].concat(RULES.slice(1)));
+  FF.__defs = [];
+  FF.registerGame = function (def) { FF.__defs.push(def); };
+  require('vm').runInContext(fs.readFileSync(path.join(__dirname, '../../js/games/sayWhat.js'), 'utf8'), FF.__sandbox, { filename: 'sayWhat.js' });
+  return FF;
+}
+
+test('sayWhat: endSummary carries what the old results screens showed', function () {
+  const FF = loadGame();
+  const G = FF.SayWhatGame;
+  const cfg = FF.SayWhatRules.sanitize(FF.SayWhatRules.STANDARD);
+  const played = [{ ok: true, round: { text: 'Rome wasn’t built in a day', meaning: 'Good things take time.' } }, { ok: false, round: { text: 'A stitch in time', meaning: 'Fix it early.' } }];
+  const solo = [{ id: 'me', name: 'Ben' }];
+  const s = G.endSummary(cfg, { right: 6, played: 8 }, solo, { me: { right: 6, played: 8 } }, { me: 4 }, played);
+  assertEqual(s.headline, '6 of 8 sayings filled');
+  assertEqual(s.kicker, G.summary(cfg));
+  assertEqual(s.ring, { value: 0.75, label: 'Filled' });
+  assertEqual(s.stats.map(function (x) { return x.label + '=' + x.value; }), ['Best streak=4']);
+  assert(!s.lines, 'one player has no per-player lines');
+  assertEqual([s.panel.title, typeof s.panel.draw], ['Sayings to remember', 'function']);
+  assert(!G.endSummary(cfg, { right: 0, played: 0 }, solo, { me: { right: 0, played: 0 } }, {}, []).panel, 'no sayings, no panel');
+  assertEqual(G.endSummary(cfg, { right: 0, played: 0 }, solo, { me: { right: 0, played: 0 } }, {}, []).ring.value, 0);
+  const two = G.endSummary(cfg, { right: 7, played: 10 }, [{ id: 'a', name: 'Amy' }, { id: 'b', name: 'Ben' }],
+    { a: { right: 5, played: 5 }, b: { right: 2, played: 5 } }, { a: 3, b: 1 }, played);
+  assertEqual(two.lines.a, '5/5 right · best streak 3');
+  assertEqual(two.lines.b, '2/5 right');
+  const body = FF.ui.div('');
+  s.panel.draw(body);
+  assert(body.children.length > 0, 'the panel draws something');
+});
+
+test('sayWhat: the room ending sends only this game, never its own ranked rows', function () {
+  const FF = loadGame();
+  const rows = [{ uid: 'a', place: 1, points: 90, right: 8, best: 5 }, { uid: 'b', place: 2, points: 40, right: 3, best: 1 }];
+  const who = function (u) { return { name: u === 'a' ? 'Amy' : 'Ben' }; };
+  const s = FF.SayWhatGame.roomSummary(rows, 10, 'a', who);
+  assertEqual(s.headline, 'You win the saying race!');
+  assertEqual([s.lines.a, s.lines.b], ['8/10 right · best streak 5', '3/10 right']);
+  assert(!s.ranked && !s.results && !s.scores, 'no ranked rows of its own');
+  assertEqual(FF.SayWhatGame.roomSummary(rows, 10, 'b', who).headline, 'Amy wins the saying race!');
+  assertEqual(FF.SayWhatGame.roomSummary([], 10, 'b', who).headline, 'Game over');
+  // This phone's own tiles sit under the room's places, the way a solo end screen shows them.
+  assertEqual(s.stats.map(function (x) { return x.label + '=' + x.value; }), ['Filled=8/10', 'Best streak=5']);
+  assertEqual(FF.SayWhatGame.roomSummary(rows, 10, 'b', who).stats.map(function (x) { return x.label + '=' + x.value; }), ['Filled=3/10'],
+    'a streak of 1 is not worth a tile');
+  assert(!FF.SayWhatGame.roomSummary(rows, 10, 'zz', who).stats, 'a phone with no row of its own gets no tiles');
+});
+
+test('sayWhat: has its own setup and replays the saved one', function () {
+  const FF = loadGame();
+  const def = FF.__defs[0];
+  assertEqual(def.setup, true);
+  let seen = null;
+  FF.GameUI = Object.assign({}, FF.GameUI || {}, { setupOrReplay: function (a, o) { seen = o; } });
+  def.start({ config: {}, shell: {} });
+  assertEqual([seen && seen.key, seen && seen.sanitize === FF.SayWhatRules.sanitize], ['sayWhat:setup', true]);
+});

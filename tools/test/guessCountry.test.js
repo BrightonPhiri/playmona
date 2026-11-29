@@ -157,3 +157,63 @@ test('guess the country: the Flags engine of Guess It!, not a game of its own', 
     assert(html.indexOf('js/data/worldFlags.js') !== -1 && html.indexOf('js/games/guessCountry.js') !== -1, f + ' loads it');
   });
 });
+
+/* ---------- one end screen, one settings screen ---------- */
+
+function loadGame() {
+  const F = loadFF(['js/core.js', 'js/i18n.js', 'js/icons.js', 'js/gameUI.js', 'js/gameLength.js', 'js/data/worldFlags.js']);
+  F.__defs = [];
+  F.registerGame = function (def) { F.__defs.push(def); };
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/games/guessCountry.js'), 'utf8'), F.__sandbox, { filename: 'guessCountry.js' });
+  return F;
+}
+
+test('guessCountry: endSummary carries what the old results screen showed', function () {
+  const F = loadGame();
+  const GC = F.GuessCountry;
+  const fr = ALL.filter(function (c) { return c.code === 'fr'; })[0];
+  const solo = [{ id: 'me', name: 'Ben' }];
+  const totals = { c: 7, a: 10, regions: { europe: { c: 4, a: 5 }, asia: { c: 3, a: 5 } } };
+  const st = { me: { right: 7, played: 10, best: 4, fastest: 2300 } };
+  const s = GC.endSummary(GC.STANDARD, totals, solo, st, [fr]);
+  assertEqual(s.headline, '7 of 10 flags right');
+  assertEqual(s.kicker, GC.summary(GC.STANDARD));
+  assertEqual(s.ring, { value: 0.7, label: 'Right' });
+  assertEqual(s.stats.map(function (x) { return x.label + '=' + x.value; }), ['Best streak=4', 'Fastest=2.3 s']);
+  assert(s.stats.length <= 3, 'a ring leaves room for three stats');
+  assertEqual(typeof s.panel.draw, 'function');
+  assertEqual(s.panel.title, 'By region and flags to learn');
+  assert(!s.lines, 'one player has no per-player lines');
+  const none = GC.endSummary(GC.STANDARD, { c: 0, a: 0, regions: {} }, solo, { me: { right: 0, played: 0, best: 0, fastest: null } }, []);
+  assertEqual(none.ring.value, 0);
+  assert(!none.panel && !none.stats, 'nothing to break down, nothing fast: nothing to add');
+  const two = GC.endSummary(GC.STANDARD, totals, [{ id: 'a', name: 'Amy' }, { id: 'b', name: 'Ben' }],
+    { a: { right: 5, played: 5, best: 3, fastest: 1900 }, b: { right: 2, played: 5, best: 1, fastest: null } }, []);
+  assertEqual(two.lines.a, '5/5 right · best streak 3 · fastest 1.9s');
+  assertEqual(two.lines.b, '2/5 right');
+  assertEqual(two.panel.title, 'By region', 'two regions, nothing missed');
+  const one = GC.endSummary(GC.STANDARD, { c: 5, a: 10, regions: { europe: { c: 5, a: 10 } } }, solo, st, [fr]);
+  assertEqual(one.panel.title, 'Flags to learn', 'one region is not a breakdown');
+  const body = F.ui.div('');
+  s.panel.draw(body);
+  assert(body.children.length > 0, 'the panel draws something');
+  // In a room the podium may be topped by someone else, so this phone's line is a note.
+  const room = GC.endSummary(GC.STANDARD, totals, solo, st, [fr], true);
+  assert(!room.headline, 'a room headline names the winner, not this phone');
+  assertEqual(room.note, '7 of 10 flags right');
+  assertEqual(room.kicker, GC.summary(GC.STANDARD));
+});
+
+test('guessCountry: replay plays the saved flags setup; the length stays on the game page', function () {
+  const F = loadGame();
+  const GC = F.GuessCountry;
+  const c = GC.sanitize({ level: 'hard', time: 5, length: 'long', clock: 600 });
+  assertEqual([c.level, c.time, c.length, c.clock], ['hard', 5, undefined, undefined]);
+  assert(GC.isStandard({ length: 'long', clock: 300 }), 'the length never makes a run unranked');
+  assertEqual(GC.isStandard({ flash: true }), false, 'Flash is off-standard');
+  assertEqual(GC.isStandard({ level: 'expert' }), false, 'Expert is off-standard');
+  let seen = null;
+  F.GameUI = Object.assign({}, F.GameUI || {}, { setupOrReplay: function (a, o) { seen = o; } });
+  GC.startFlags({ config: { replay: true }, shell: {}, def: { id: 'guessIt' } }, {});
+  assertEqual([seen && seen.key, seen && seen.sanitize === GC.sanitize], ['guessCountry:setup', true]);
+});

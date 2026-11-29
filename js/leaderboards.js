@@ -393,7 +393,10 @@ window.FF = window.FF || {};
       return t('lbTierWeek', 'You’re in the top {n} globally for {game} this week.', { n: tier, game: game });
     },
 
-    /* opts: { game, places: [{ period, rank }] } — best board first. */
+    /* opts: { game, places: [{ period, rank }] } — best board first.
+       Kept for a future caller: nothing calls it since the end screen took over summary.places,
+       and its .lb-celebrate CSS was swept with the rest of the dead rules, so a caller that
+       brings it back needs those styles back too. */
     celebrate: function (opts) {
       var self = this;
       var n = this.threshold();

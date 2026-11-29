@@ -1114,26 +1114,6 @@ body.game-active .toast-host { bottom: calc(24px + env(safe-area-inset-bottom));
 .results__crown, .results__banner { font-size: 3.4rem; line-height: 1; animation: ff-bounce-in 600ms var(--ease); }
 @keyframes ff-bounce-in { 0% { transform: scale(0.4); opacity: 0; } 60% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); } }
 .results__title { font-size: var(--fs-3xl); margin: var(--sp-2) 0 var(--sp-4); }
-.results__winner-card {
-  margin: 0 auto var(--sp-5); max-width: 420px;
-  padding: var(--sp-5) var(--sp-4);
-  border-radius: var(--r-lg);
-  background: linear-gradient(180deg, var(--accent-soft), var(--surface) 70%);
-  border: 2px solid var(--accent);
-  box-shadow: var(--shadow-2);
-  animation: ff-pop 500ms var(--ease);
-}
-.results__winner-avatar {
-  width: 84px; height: 84px; margin: 0 auto var(--sp-2);
-  border-radius: 50%; overflow: hidden;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 3rem; background: var(--surface);
-  box-shadow: 0 0 0 4px var(--accent-soft);
-}
-.results__winner-avatar img, .results__winner-face { width: 100%; height: 100%; object-fit: cover; display: flex; align-items: center; justify-content: center; }
-.results__winner-name { font-family: var(--font-display); font-size: var(--fs-3xl); font-weight: 600; color: var(--accent); overflow-wrap: anywhere; }
-.results__winner-sub { color: var(--muted); font-weight: 800; font-size: var(--fs-sm); }
-.results__winner-points { font-family: var(--font-display); font-size: var(--fs-xl); margin-top: var(--sp-2); }
 .results__leaderboard { display: flex; flex-direction: column; gap: var(--sp-2); max-width: 520px; margin: var(--sp-4) auto; text-align: left; }
 .results__row {
   display: flex; align-items: center; gap: var(--sp-3);
@@ -1149,9 +1129,6 @@ body.game-active .toast-host { bottom: calc(24px + env(safe-area-inset-bottom));
 .results__avatar img { width: 100%; height: 100%; object-fit: cover; }
 .results__name { flex: 1; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .results__pts { font-family: var(--font-display); font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
-.results__stats { display: flex; gap: var(--sp-2); flex-wrap: wrap; justify-content: center; margin: var(--sp-4) 0; }
-.results__stat { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: var(--r-pill); background: var(--accent-soft); color: var(--text); font-weight: 700; font-size: var(--fs-sm); }
-.results__stat .icon-svg { color: var(--accent); }
 .results__actions {
   display: flex; gap: var(--sp-3); justify-content: center; flex-wrap: wrap;
   margin-top: var(--sp-5);
@@ -1209,8 +1186,10 @@ ol.end-table, ol.end-rounds { list-style: none; margin: 0; padding: 0; text-alig
 .end-row__line { color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .end-row__pts { flex: none; font-family: var(--font-display); font-weight: 700; font-size: var(--fs-lg); font-variant-numeric: tabular-nums; }
 
-.end-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: var(--sp-2); }
-.end-stat, .end-ring { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: var(--sp-3) var(--sp-2); border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--border); min-width: 0; }
+/* Wrapping tiles, not a grid: a row that cannot be filled shares the width between the tiles
+   it has instead of leaving an empty cell, so five tiles read as 3 + 2 with no hole. */
+.end-stats { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
+.end-stat, .end-ring { flex: 1 1 96px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: var(--sp-3) var(--sp-2); border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--border); min-width: 0; }
 .end-stat .icon-svg { color: var(--accent); }
 .end-stat__value { font-family: var(--font-display); font-weight: 700; font-size: var(--fs-xl); overflow-wrap: anywhere; }
 .end-stat__label, .end-ring__label { color: var(--muted); font-weight: 700; font-size: var(--fs-xs); }
@@ -1245,10 +1224,25 @@ ol.end-table, ol.end-rounds { list-style: none; margin: 0; padding: 0; text-alig
 .end-round__label { flex: 1; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
 .end-round__note { color: var(--muted); font-size: var(--fs-sm); }
 .end-round__pts { flex: none; font-weight: 800; font-variant-numeric: tabular-nums; min-width: 3ch; text-align: right; }
+/* Things to learn: flags, logos and sayings a game puts in the end screen's panel. */
+.end-learn { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: var(--sp-2); }
+.end-learn li { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); background: var(--surface-2); font-weight: 700; font-size: var(--fs-sm); min-width: 0; overflow-wrap: anywhere; }
+.end-learn img { width: 32px; height: auto; flex: none; border-radius: 3px; }
+.end-panel__h { margin: var(--sp-3) 0 var(--sp-2); font-size: var(--fs-md); font-weight: 800; }
+.end-learn__thumb { flex: none; width: 40px; height: 40px; border-radius: 8px; overflow: hidden; background: var(--surface); }
+.end-learn__thumb img { width: 100%; height: 100%; object-fit: cover; }
+.end-learn__thumb.is-noart img { display: none; }
+.end-learn--logos img { width: 30px; height: 30px; object-fit: contain; padding: 3px; border-radius: 8px; background: #fff; }
+.end-sayings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.end-sayings li { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--surface-2); border-left: 5px solid var(--success); }
+.end-sayings li.is-miss { border-left-color: var(--danger); }
+.end-sayings__text { margin: 0; font-weight: 700; }
+.end-sayings__mean { margin: 2px 0 0; color: var(--muted); font-size: var(--fs-sm); }
 
 .end-note { color: var(--muted); }
-/* Every button the same size: a grid of equal cells. */
-.end-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+/* Every button the same size: a grid of equal cells, and equal rows so a label that
+   wraps on the phone does not make its whole row taller than the one above it. */
+.end-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: var(--sp-2); }
 .end-actions .btn { width: 100%; min-width: 0; justify-content: center; }
 .end-actions .btn:only-child { grid-column: 1 / -1; }
 @media (min-width: 600px) { .end-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

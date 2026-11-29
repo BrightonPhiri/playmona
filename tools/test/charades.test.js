@@ -297,3 +297,121 @@ test('ch decks: family-safe words and no near-duplicate cards', function () {
     assert(!(all.indexOf(p[0]) !== -1 && all.indexOf(p[1]) !== -1), 'near-duplicates: ' + p.join(' / '));
   });
 });
+
+/* ---------- the shared end screen ---------- */
+
+const END = ['js/core.js', 'js/storage.js', 'js/data/charadesDecks.js', 'js/charades/rules.js', 'js/i18n.js', 'js/icons.js', 'js/ui-kit.js', 'js/gameUI.js', 'js/registry.js', 'js/games/charades.js'];
+
+test('charades: endSummary carries what the old podium showed', function () {
+  const FF = loadFF(END);
+  const G = FF.CharadesGame;
+  const card = (t) => ({ t: t, deck: 'animals' });
+  const log = [
+    { scorerId: 'A', entries: [{ card: card('Cat'), got: true, twist: null }, { card: card('Lynx'), got: false, twist: null }] },
+    { scorerId: 'B', entries: [{ card: card('Okapi'), got: true, twist: { id: 'robot', text: 'Like a robot' } }] }
+  ];
+  const board = [{ id: 'B', name: 'Team B', points: 2 }, { id: 'A', name: 'Team A', points: 1 }];
+  const stats = { a1: { guessed: 1, best: 1, name: 'Ama' }, b1: { guessed: 1, best: 1, name: 'Kofi' } };
+  const s = G.endSummary({ board: board, stats: stats, log: log, seconds: 60 });
+  assertEqual(s.headline, 'Team B wins!');
+  assertEqual(s.stats.map((x) => x.label + '=' + x.value), ['Cards guessed=2', 'Passed=1', 'Turns=2']);
+  assertEqual(s.note, 'Best actor: Ama, 1 card in 60 seconds');
+  assertEqual(s.lines, { B: '1 card guessed', A: '1 card guessed' });
+  assertEqual([s.panel.title, typeof s.panel.draw], ['Your cards', 'function']);
+  assert(!s.rounds && !s.places, 'the room never ranks a pass-and-play summary');
+  const tie = G.endSummary({ board: [{ id: 'A', name: 'A', points: 3 }, { id: 'B', name: 'B', points: 3 }], stats: {}, log: [], seconds: 30 });
+  assertEqual(tie.headline, 'It’s a tie!');
+  assert(!tie.panel && !tie.note, 'no cards, no best actor: nothing to add');
+  const solo = G.endSummary({ board: [{ id: 'p1', name: 'You', points: 7 }], stats: {}, log: log.slice(0, 1), seconds: 30 });
+  assertEqual(solo.headline, '1 card guessed', 'the headline counts cards, not points');
+  assert(!solo.lines, 'one player has no per-player lines');
+  const body = FF.ui.div('');
+  s.panel.draw(body);
+  assert(body.children.length > 0, 'the panel draws something');
+});
+
+test('charades: the card board lists every card with its mark', function () {
+  const FF = loadFF(END);
+  const doc = FF.__sandbox.document;
+  const log = [{ scorerId: 'p1', entries: [{ card: { t: 'Cat' }, got: true, twist: null }, { card: { t: 'Lynx' }, got: false, twist: null }] }];
+  const s = FF.CharadesGame.endSummary({ board: [{ id: 'p1', name: 'You', points: 1 }], stats: {}, log: log, seconds: 60 });
+  const host = doc.createElement('div');
+  s.panel.draw(host);
+  const text = (n) => (n.textContent || '') + (n.children || []).map(text).join('|');
+  const all = text(host);
+  assert(all.indexOf('Cat') !== -1 && all.indexOf('Lynx') !== -1, 'both cards are listed: ' + all);
+});
+
+test('charades: replay plays the saved setup', function () {
+  const FF = loadFF(END);
+  const def = FF.Games.get('charades');
+  assertEqual(def.setup, true);
+  let seen = null;
+  FF.GameUI = Object.assign({}, FF.GameUI || {}, { setupOrReplay: function (a, o) { seen = o; } });
+  def.start({ config: { replay: true, scorers: [{ id: 'p1', name: 'Ann' }] }, shell: {}, def: { id: 'charades' } });
+  assertEqual(seen && seen.key, 'charades:setup:v1');
+  const back = seen.sanitize({ decks: ['animals'], seconds: 30, style: 'display', tvSeconds: 180 });
+  assertEqual([back.seconds, back.style, back.tvSeconds], [30, 'display', 180]);
+  assertEqual(seen.sanitize({ style: 'nope', tvSeconds: 7 }).style, 'turns');
+});
+
+test('charades: TV display chosen in the setup sets the variation before play', function () {
+  const FF = loadFF(END);
+  const def = FF.Games.get('charades');
+  let seen = null;
+  FF.GameUI = Object.assign({}, FF.GameUI || {}, { setupOrReplay: function (a, o) { seen = o; } });
+  const hidden = [];
+  const api = { config: { replay: true, scorers: [{ id: 'p1', name: 'Ann' }] }, def: { id: 'charades', name: 'Charades' },
+    shell: { scoreBar: { classList: { add: function (c) { hidden.push(c); } } }, updateScores: function () {} }, fail: function () {} };
+  const doc = FF.__sandbox.document;
+  doc.body.contains = function (n) { return n.isConnected; };
+  api.shell.root = doc.createElement('div');
+  doc.body.appendChild(api.shell.root);
+  let started = null;
+  FF.CharadesGame.displayStart = function (a) { started = a; };
+  def.start(api);
+  seen.play(seen.sanitize({ style: 'display', tvSeconds: 180 }));
+  assertEqual([api.config.variation, api.config.displaySeconds, api.shell.displayMode, hidden], ['display', 180, true, ['hidden']]);
+  assert(started === api, 'the TV session starts');
+  assertEqual(api.config.customRules, true, 'a TV length off the platform default is custom');
+});
+
+test('charades: an off-standard setup marks the run custom, the standard one does not', function () {
+  const FF = loadFF(END);
+  const G = FF.CharadesGame;
+  assertEqual([G.isStandard(FF.CharadesRules.STANDARD), G.isStandard(FF.CharadesRules.sanitize({ level: 'hard' })), G.isStandard(FF.CharadesRules.sanitize({ twists: true }))], [true, false, false]);
+});
+
+test('charades: the TV length starts from the platform TV timer and only a change marks the run custom', function () {
+  const FF = loadFF(END);
+  const def = FF.Games.get('charades');
+  let seen = null;
+  FF.GameUI = Object.assign({}, FF.GameUI || {}, { setupOrReplay: function (a, o) { seen = o; } });
+  FF.Settings.get = function (k) { return k === 'displaySeconds' ? 300 : undefined; };
+  const doc = FF.__sandbox.document;
+  doc.body.contains = function (n) { return n.isConnected; };
+  const api = { config: { replay: true, scorers: [{ id: 'p1', name: 'Ann' }] }, def: { id: 'charades', name: 'Charades' },
+    shell: { scoreBar: { classList: { add: function () {} } }, updateScores: function () {} }, fail: function () {} };
+  api.shell.root = doc.createElement('div');
+  doc.body.appendChild(api.shell.root);
+  FF.CharadesGame.displayStart = function () {};
+  def.start(api);
+  assertEqual(seen.sanitize({ style: 'display' }).tvSeconds, 300, 'the platform timer is the default');
+  seen.play(seen.sanitize({ style: 'display' }));
+  assert(!api.config.customRules, 'the default length is not custom');
+  seen.play(seen.sanitize({ style: 'display', tvSeconds: 60 }));
+  assertEqual(api.config.customRules, true, 'a changed length is custom');
+});
+
+test('charades: daily and challenge runs play the standard settings with no setup screen', function () {
+  const FF = loadFF(END);
+  const def = FF.Games.get('charades');
+  let asked = 0;
+  FF.GameUI = Object.assign({}, FF.GameUI || {}, { setupOrReplay: function () { asked++; } });
+  ['daily', 'challenge'].forEach(function (k) {
+    const cfg = { scorers: [{ id: 'p1', name: 'Ann' }] };
+    cfg[k] = 'x';
+    try { def.start({ config: cfg, shell: {}, def: { id: 'charades' } }); } catch (e) { /* play needs a real shell; only the route matters */ }
+  });
+  assertEqual(asked, 0, 'setupOrReplay is never reached');
+});

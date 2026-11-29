@@ -22,6 +22,7 @@ window.FF = window.FF || {};
   var R = FF.CharadesRules;
   var SETUP_KEY = 'charades:setup:v1';
   var SWIPE_PX = 60;
+  var TV_SECONDS = [60, 120, 180, 300];
 
   function t(key, fallback, vars) { return FF.t ? FF.t(key, fallback, vars) : String(fallback); }
   function store() { return FF.Storage || { get: function (k, d) { return d; }, set: function () {} }; }
@@ -279,11 +280,31 @@ window.FF = window.FF || {};
 
   /* ================= setup ================= */
 
+  /* The rules' setup plus Play style: take turns (the default) or the TV display, with its own length. */
+  /* The TV length to start from: the platform's TV display timer, or the nearest length Charades offers. */
+  function tvDefault() {
+    var want = Number(FF.Settings && FF.Settings.get && FF.Settings.get('displaySeconds')) || 60;
+    return TV_SECONDS.reduce(function (best, n) { return Math.abs(n - want) < Math.abs(best - want) ? n : best; }, TV_SECONDS[0]);
+  }
+  function sanitizeSetup(s) {
+    var base = R.sanitize(s, deckIds());
+    var raw = s && typeof s === 'object' ? s : {};
+    base.style = raw.style === 'display' ? 'display' : 'turns';
+    base.tvSeconds = TV_SECONDS.indexOf(Number(raw.tvSeconds)) !== -1 ? Number(raw.tvSeconds) : tvDefault();
+    return base;
+  }
+  /* Whether the setup plays the standard rules; the TV display is a way to play, not a rule change. */
+  function isStandard(cfg) {
+    var c = R.sanitize(cfg, deckIds());
+    return JSON.stringify([c.decks, c.level, c.seconds, c.turns, c.twists]) ===
+      JSON.stringify([R.STANDARD.decks, R.STANDARD.level, R.STANDARD.seconds, R.STANDARD.turns, R.STANDARD.twists]);
+  }
+
   function setupScreen(api, onGo) {
     api.shell.hideTimer();
     // Charades' own setup decides the length: the app-wide game clock is off.
     if (FF.GameLength && FF.GameLength.stop) FF.GameLength.stop();
-    var c = R.sanitize(store().get(SETUP_KEY, null) || R.STANDARD, deckIds());
+    var c = sanitizeSetup(store().get(SETUP_KEY, null) || R.STANDARD);
     var f = frame(api, 'chr--setup', openSignals);
 
     var hero = FF.ui.div('chr-hero');
@@ -301,7 +322,11 @@ window.FF = window.FF || {};
     f.stage.appendChild(hero);
 
     var p = FF.ui.div('chr-card chr-setup');
-    p.appendChild(FF.ui.el('h3', { class: 'chr-h3' }, t('chrDecks', 'Cards')));
+    var style = segmented(t('playStyle', 'Play style'), [{ id: 'turns', label: t('styleStandard', 'Take turns') }, { id: 'display', label: t('styleTV', 'TV display') }], c.style, function (v) { c.style = v; api.audio.play('select'); sync(); });
+    p.appendChild(style.el);
+    var turnPart = FF.ui.div('chr-setup__turns');
+    p.appendChild(turnPart);
+    turnPart.appendChild(FF.ui.el('h3', { class: 'chr-h3' }, t('chrDecks', 'Cards')));
     var grid = FF.ui.el('div', { class: 'chr-decks', role: 'group', 'aria-label': t('chrDecks', 'Cards') });
     var tiles = [{ id: 'mix', name: t('chrMixed', 'Mixed'), glyph: 'mix', n: decks().reduce(function (n, d) { return n + d.cards.length; }, 0) }]
       .concat(decks().map(function (d) { return { id: d.id, name: deckName(d.id), glyph: d.glyph, n: d.cards.length }; }))
@@ -314,7 +339,7 @@ window.FF = window.FF || {};
         grid.appendChild(b);
         return { el: b, id: d.id };
       });
-    p.appendChild(grid);
+    turnPart.appendChild(grid);
 
     function toggleDeck(id) {
       if (id === 'mix') { c.decks = ['mix']; return; }
@@ -330,15 +355,20 @@ window.FF = window.FF || {};
     var twists = segmented(t('chrTwists', 'Acting twists'), [{ id: false, label: t('off', 'Off') }, { id: true, label: t('on', 'On') }], c.twists, function (v) { c.twists = v; api.audio.play('tap'); sync(); });
     var row = FF.ui.div('chr-setup__row');
     [level, secs, turns, twists].forEach(function (x) { row.appendChild(x.el); });
-    p.appendChild(row);
+    turnPart.appendChild(row);
+    var tvSecs = segmented(t('timeLimit', 'Time limit'), TV_SECONDS.map(function (n) { return { id: n, label: FF.util.formatTime(n) }; }), c.tvSeconds, function (v) { c.tvSeconds = v; api.audio.play('tap'); sync(); });
+    p.appendChild(tvSecs.el);
     var note = FF.ui.el('p', { class: 'chr-note', 'aria-live': 'polite' });
     p.appendChild(note);
 
     var foot = FF.ui.div('chr-setup__foot');
     foot.appendChild(button(t('chrSignalsShort', 'Signals'), 'chr-btn--ghost', 'help', openSignals));
     var go = button(t('chrStart', 'Start the show'), 'chr-btn--go chr-btn--big', 'mask', function () {
-      var cfg = R.sanitize(c, deckIds());
-      try { store().set(SETUP_KEY, cfg); } catch (e) { /* storage full */ }
+      var cfg = sanitizeSetup(c);
+      var saved = sanitizeSetup(c);
+      // A TV length left at the default is not saved, so it keeps following the platform's TV display timer.
+      if (saved.tvSeconds === tvDefault()) delete saved.tvSeconds;
+      try { store().set(SETUP_KEY, saved); } catch (e) { /* storage full */ }
       api.audio.play('roundStart');
       onGo(cfg);
     });
@@ -347,6 +377,11 @@ window.FF = window.FF || {};
     f.side.appendChild(p);
 
     function sync() {
+      var tv = c.style === 'display';
+      turnPart.style.display = tv ? 'none' : '';
+      tvSecs.el.style.display = tv ? '' : 'none';
+      style.sync(c.style); tvSecs.sync(c.tvSeconds);
+      if (tv) { note.textContent = t('styleTVDesc', 'TV display shows big cards for the whole room. No turns, no typing.'); return; }
       tiles.forEach(function (x) {
         var on = c.decks.indexOf(x.id) !== -1;
         x.el.classList.toggle('is-on', on);
@@ -372,6 +407,66 @@ window.FF = window.FF || {};
     return [{ id: 'p1', name: t('you', 'You'), avatar: null }];
   }
 
+  function guessedText(n) { return t('chrCardsGuessed', '{cards} guessed', { cards: FF.util.plural(n, 'card') }); }
+
+  /* What the end screen shows (FF.EndScreen). Pure apart from the panel's draw.
+     opts: { board: [{ id, name, points }] best first, stats: { actorId: { guessed, best, name } },
+     log: [{ scorerId, entries: [{ card, got, twist }] }] one per turn, seconds } */
+  function endSummary(opts) {
+    var board = opts.board || [];
+    var log = opts.log || [];
+    var stats = opts.stats || {};
+    var top = board.length ? board[0].points : 0;
+    var tied = board.filter(function (s) { return s.points === top; });
+    var guessedBy = {};
+    var guessed = 0, passed = 0;
+    log.forEach(function (turn) {
+      turn.entries.forEach(function (e) {
+        if (e.got) { guessed++; guessedBy[turn.scorerId] = (guessedBy[turn.scorerId] || 0) + 1; } else passed++;
+      });
+    });
+    var s = {
+      headline: tied.length > 1 ? t('chrTie', 'It’s a tie!')
+        : board.length > 1 ? t('chrWins', '{name} wins!', { name: board[0].name || t('playerLabel', 'Player') })
+        // Solo: the cards guessed, the same number the tile below shows. With twists on a card
+        // is worth two points, so the points are not the count.
+        : guessedText(guessed),
+      stats: [
+        { icon: 'check-circle', label: t('chrStatGuessed', 'Cards guessed'), value: String(guessed) },
+        { icon: 'x-circle', label: t('chrStatPassed', 'Passed'), value: String(passed) },
+        { icon: 'cards', label: t('chrStatTurns', 'Turns'), value: String(log.length) }
+      ]
+    };
+    var bestId = null;
+    Object.keys(stats).forEach(function (id) { if (!bestId || stats[id].best > stats[bestId].best) bestId = id; });
+    if (bestId && stats[bestId].best > 0) {
+      s.note = t('chrBestActor', 'Best actor: {name}, {n} in {s} seconds', { name: stats[bestId].name || t('playerLabel', 'Player'), n: FF.util.plural(stats[bestId].best, 'card'), s: opts.seconds });
+    }
+    if (board.length > 1) {
+      s.lines = {};
+      board.forEach(function (b) { s.lines[b.id] = guessedText(guessedBy[b.id] || 0); });
+    }
+    if (guessed + passed > 0) {
+      s.panel = {
+        title: t('chrYourCards', 'Your cards'),
+        draw: function (holder) {
+          var list = FF.ui.el('ul', { class: 'chr-cards' });
+          log.forEach(function (turn) {
+            turn.entries.forEach(function (e) {
+              var li = FF.ui.el('li', { class: 'chr-cards__item' + (e.got ? ' is-got' : '') });
+              li.appendChild(glyph(e.got ? 'check' : 'skip', 'chr-cards__mark'));
+              li.appendChild(FF.ui.span('chr-cards__text', e.card.t));
+              if (e.twist) li.appendChild(FF.ui.span('chr-cards__twist', t('chrTw_' + e.twist.id, e.twist.text)));
+              list.appendChild(li);
+            });
+          });
+          holder.appendChild(list);
+        }
+      };
+    }
+    return s;
+  }
+
   function play(api, cfg) {
     cfg = R.sanitize(cfg, deckIds());
     var scorers = scorerList(api.config);
@@ -384,6 +479,7 @@ window.FF = window.FF || {};
     var dealer = R.Dealer(R.pool(decks(), cfg), rand0);
     var k = 0;
     var stats = {};   // actorId -> { guessed, best }
+    var log = [];     // one { scorerId, entries } per finished turn, for the end screen's card board
     var ended = false;
     var f = null;
 
@@ -413,7 +509,7 @@ window.FF = window.FF || {};
 
     function next() {
       if (ended || !stillShown(api)) return;
-      if (k >= order.length) { podium(); return; }
+      if (k >= order.length) { end(); return; }
       handOver(order[k]);
     }
 
@@ -617,7 +713,7 @@ window.FF = window.FF || {};
         list.appendChild(li);
       });
       box.appendChild(list);
-      var boardHost = FF.ui.div('chr-recap__board');
+      var boardHost = FF.ui.div('chr-side__board');
       var last = k + 1 >= order.length;
       var nextSpec = last ? null : order[k + 1];
       var nextLabel = last ? t('chrSeeWinners', 'See who won')
@@ -626,6 +722,7 @@ window.FF = window.FF || {};
         var score = turn.score();
         if (score > 0) api.scoring.add(spec.scorerId, score, { correct: true });
         var guessed = turn.entries().filter(function (e) { return e.got; }).length;
+        log.push({ scorerId: spec.scorerId, entries: turn.entries() });
         var st = stats[spec.actorId] || (stats[spec.actorId] = { guessed: 0, best: 0, name: actor.name });
         st.guessed += guessed;
         st.best = Math.max(st.best, guessed);
@@ -650,38 +747,18 @@ window.FF = window.FF || {};
       if (FF.Nav && FF.Nav.focus) FF.Nav.focus(go);
     }
 
-    /* ---------- 5. the winners ---------- */
-    function podium() {
-      api.shell.hideTimer();
-      f = frame(api, 'chr--podium', null);
-      var ranked = board.slice().sort(function (a, b) { return scoreOf(b.id) - scoreOf(a.id); });
-      var top = ranked.length ? scoreOf(ranked[0].id) : 0;
-      var winners = ranked.filter(function (s) { return scoreOf(s.id) === top; });
-      var box = FF.ui.div('chr-podium');
-      box.appendChild(bulbs());
-      box.appendChild(glyph('trophy', 'chr-podium__trophy'));
-      var title = winners.length > 1 ? t('chrTie', 'It’s a tie!')
-        : ranked.length > 1 ? t('chrWins', '{name} wins!', { name: winners[0].name || t('playerLabel', 'Player') })
-        : t('chrGroupScore', '{n} cards guessed', { n: top });
-      box.appendChild(FF.ui.el('h2', { class: 'chr-podium__title' }, title));
-      var bestId = null;
-      Object.keys(stats).forEach(function (id) { if (!bestId || stats[id].best > stats[bestId].best) bestId = id; });
-      if (bestId && stats[bestId].best > 0) {
-        box.appendChild(FF.ui.el('p', { class: 'chr-note chr-note--gold' },
-          t('chrBestActor', 'Best actor: {name}, {n} cards in {s} seconds', { name: stats[bestId].name || t('playerLabel', 'Player'), n: stats[bestId].best, s: cfg.seconds })));
-      }
-      f.stage.appendChild(box);
-      f.side.appendChild(scoreboard(winners.length === 1 ? winners[0].id : null));
-      f.side.appendChild(button(t('seeResults', 'See results'), 'chr-btn--go chr-btn--big', 'trophy', end));
-      api.audio.play('winner');
-      if (FF.Confetti && FF.Confetti.burst && animationsOn()) { try { FF.Confetti.burst(120); } catch (e) { /* no canvas */ } }
-    }
-
+    /* ---------- 5. the winners: the shared end screen ---------- */
     function end() {
       if (ended) return;
       ended = true;
+      api.shell.hideTimer();
       var res = api.scoring.results ? api.scoring.results() : null;
-      api.end({ results: (res && res.results) || [], winnerId: res ? res.winnerId : null });
+      var ranked = board.slice().sort(function (a, b) { return scoreOf(b.id) - scoreOf(a.id); })
+        .map(function (s) { return { id: s.id, name: s.name, points: scoreOf(s.id) }; });
+      api.end({
+        results: (res && res.results) || [], winnerId: res ? res.winnerId : null,
+        summary: endSummary({ board: ranked, stats: stats, log: log, seconds: cfg.seconds })
+      });
     }
 
     next();
@@ -782,12 +859,32 @@ window.FF = window.FF || {};
       'After the turn, check the list together and fix any mis-taps. The team with the most points wins.'
     ],
     display: true,
+    setup: true,
     displayStart: function (api) { displayStart(api); },
     start: function (api) {
       if (!decks().length || !R) { api.fail ? api.fail('No charades cards') : null; return; }
-      setupScreen(api, function (cfg) {
-        if (!stillShown(api)) return;
-        play(api, cfg);
+      // Daily and friend-challenge runs play the standard settings with no setup screen.
+      if (api.config.daily || api.config.challenge) { play(api, R.STANDARD); return; }
+      FF.GameUI.setupOrReplay(api, {
+        key: SETUP_KEY, sanitize: sanitizeSetup,
+        show: function (go) { setupScreen(api, go); },
+        play: function (cfg) {
+          if (!stillShown(api)) return;
+          cfg = sanitizeSetup(cfg);
+          if (cfg.style === 'display') {
+            // The TV display chosen in the setup: the shell and the end screen treat the run as a TV session.
+            api.config.variation = 'display';
+            api.config.displaySeconds = cfg.tvSeconds;
+            if (cfg.tvSeconds !== tvDefault()) api.config.customRules = true;
+            api.shell.displayMode = true;
+            api.shell.scoreBar.classList.add('hidden');
+            api.shell.updateScores();
+            FF.CharadesGame.displayStart(api);
+            return;
+          }
+          if (!isStandard(cfg)) api.config.customRules = true;
+          play(api, cfg);
+        }
       });
     }
   });
@@ -795,4 +892,7 @@ window.FF = window.FF || {};
   FF.CharadesGame = FF.CharadesGame || {};
   FF.CharadesGame.glyph = glyph;
   FF.CharadesGame.signals = signals;
+  FF.CharadesGame.endSummary = endSummary;
+  FF.CharadesGame.isStandard = isStandard;
+  FF.CharadesGame.displayStart = displayStart;
 })();

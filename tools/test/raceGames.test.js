@@ -9,6 +9,8 @@ const { loadFF, test, assert, assertEqual } = require('./harness');
 const ROOT = path.join(__dirname, '..', '..');
 
 const BASE = ['js/core.js', 'js/i18n.js', 'js/icons.js', 'js/ui-kit.js', 'js/gameUI.js', 'js/gameLength.js'];
+// Not in the deal-parity loops: Quiz Mix loads its question bank asynchronously.
+const EXTRA = { familyQuiz: ['js/data/quiz.js', 'js/games/quizMix.js'] };
 const FILES = {
   wordScramble: ['js/data/words.js', 'js/games/wordGames.js'],
   bibleWhoAmI: ['js/data/bible.js', 'js/games/bibleGames.js'],
@@ -25,7 +27,7 @@ function device(gameId, uid, seed) {
   FF.registerGame = function (def) { defs[def.id] = def; };
   FF.Games = { register: FF.registerGame };
   const sandbox = FF.__sandbox;
-  FILES[gameId].forEach(function (rel) {
+  (FILES[gameId] || EXTRA[gameId]).forEach(function (rel) {
     require('vm').runInContext(fs.readFileSync(path.join(ROOT, rel), 'utf8'), sandbox, { filename: rel });
   });
 
@@ -47,7 +49,7 @@ function device(gameId, uid, seed) {
           return Promise.resolve();
         },
         describe: function (screen, answer) { log.described.push({ screen: screen, answer: answer }); },
-        gate: function (onOpen) { onOpen(); return function () {}; },
+        gate: function (onOpen) { if (onOpen) onOpen(); return function () {}; },
         submit: function (choice, correct, ms, extra) { log.submitted.push({ choice: choice, correct: correct, extra: extra || null }); return Promise.resolve(); },
         onSettle: function (cb) { settle = cb; return function () { settle = null; }; },
         // Between rounds the app draws other random things; unseeding here
@@ -157,4 +159,67 @@ test('the three race games are offered in online rooms', function () {
   ['wordScramble', 'bibleWhoAmI', 'bibleVerseRush'].forEach(function (id) {
     assert(list.indexOf("'" + id + "'") !== -1, id + ' is online');
   });
+});
+
+/* ---------- a room ends on this phone's own tiles ---------- */
+
+function findAll(node, cls, out) {
+  out = out || [];
+  if (node && String(node.className || '').split(/\s+/).indexOf(cls) !== -1) out.push(node);
+  ((node && node.children) || []).forEach(function (c) { findAll(c, cls, out); });
+  return out;
+}
+
+['bibleQuiz', 'guessCountry', 'guessIt'].forEach(function (gameId) {
+  test(gameId + ': the online end carries this phone\'s own answers, not the room\'s rounds', async function () {
+    const d = device(gameId, 'u1', 'room42');
+    d.start();
+    const cls = d.log.opts.optionSelector.replace('.', '');
+    let answered = 0, right = 0;
+    for (let i = 0; i < 40 && !d.ended(); i++) {
+      await Promise.resolve();
+      await Promise.resolve();
+      const opts = findAll(d.api.shell.root, cls);
+      // Only the first two rounds are answered; the others pass with no answer from this phone.
+      if (i < 2 && opts.length) {
+        opts[0].dispatch('click');
+        answered++;
+        if (d.log.submitted[d.log.submitted.length - 1].correct) right++;
+      }
+      d.settleRound();
+    }
+    const end = d.ended();
+    assert(end && end.summary, 'the end carries a summary');
+    assertEqual(end.quizAnswered, answered, 'only the answers this phone gave count');
+    assertEqual(end.quizCorrect, right);
+    // In a room the platform's headline names the winner; this phone's own line is the note.
+    assert(!end.summary.headline, 'the headline names the winner, not this phone');
+    assertEqual(end.summary.note.indexOf(right + ' of ' + answered) === 0, true, end.summary.note);
+    assert(!end.summary.places, 'the room ranks the rows');
+  });
+});
+
+test('familyQuiz: a second tap after a room answer changes nothing', async function () {
+  const d = device('familyQuiz', 'u1', 'room42');
+  d.FF.QuizBankData = { items: [] };   // the built-in questions are enough; no script to fetch
+  d.FF.__sandbox.document.body.appendChild(d.api.shell.root);
+  d.FF.__sandbox.document.body.contains = function (n) { return n.isConnected; };
+  d.start();
+  let opts = [];
+  for (let i = 0; i < 40 && !opts.length; i++) {
+    await new Promise(function (r) { setTimeout(r, 10); });
+    opts = findAll(d.api.shell.root, 'qm-opt');
+  }
+  assert(opts.length >= 2, 'the first question is on screen');
+  opts[0].dispatch('click');
+  assertEqual(d.log.submitted.length, 1, 'one answer sent');
+  assert(opts.every(function (b) { return b.disabled; }), 'every option locks until the round settles');
+  opts[0].dispatch('click');
+  opts[1].dispatch('click');
+  assertEqual(d.log.submitted.length, 1, 'taps after the answer send nothing more');
+  for (let i = 0; i < 40 && !d.ended(); i++) { d.settleRound(); await Promise.resolve(); await Promise.resolve(); await new Promise(function (r) { setTimeout(r, 5); }); }
+  const end = d.ended();
+  assert(end && end.summary, 'the room end carries a summary');
+  assertEqual(end.quizAnswered, 1, 'one answered question, however often it was tapped');
+  assert(end.quizCorrect <= 1);
 });

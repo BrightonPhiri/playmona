@@ -646,6 +646,65 @@ window.FF = window.FF || {};
     if (FF.Nav && FF.Nav.focusFirst) FF.Nav.focusFirst(box);
   }
 
+  /* ================= the end ================= */
+
+  /* What the end screen shows (FF.EndScreen) for a solo or turns run. Pure.
+     totals: { right, played }; stats[id] = { right, played, best };
+     check: [{ item, who }], the sums that went wrong. */
+  function endSummary(cfg, totals, scorers, stats, check) {
+    var s = {
+      headline: cfg.mode === 'target' ? t('ncRecapTarget', '{c} of {a} targets hit', { c: totals.right, a: totals.played })
+        : t('ncRecapTitle', '{c} of {a} right', { c: totals.right, a: totals.played }),
+      kicker: summary(cfg),
+      ring: { value: totals.played ? totals.right / totals.played : 0, label: t('bqRecapRing', 'Right') }
+    };
+    var parts = FF.GameUI.quizPlayerParts(scorers, stats);
+    if (parts.stats) s.stats = parts.stats;
+    if (parts.lines) s.lines = parts.lines;
+    if (check && check.length) {
+      s.panel = {
+        title: t('ncToCheck', 'Sums to check'),
+        draw: function (body) {
+          var list = FF.ui.el('ul', { class: 'nc-learn' });
+          check.forEach(function (p) {
+            var it = p.item, text;
+            if (it.kind === 'chain') text = R.chainText(it);
+            else if (it.kind === 'target') text = t('ncMakeFrom', 'Make {t} from {tiles}: {w}', { t: it.target, tiles: it.tiles.join(', '), w: stepLines(it.solution).join(' · ') });
+            else text = it.text.replace('?', String(it.answer));
+            var li = FF.ui.el('li', {});
+            li.appendChild(FF.ui.el('p', { class: 'nc-learn__text' }, text));
+            if (scorers.length > 1) li.appendChild(FF.ui.el('p', { class: 'nc-learn__who' }, p.who.name || ''));
+            list.appendChild(li);
+          });
+          body.appendChild(list);
+        }
+      };
+    }
+    return s;
+  }
+
+  /* The same for an online race, from the referee's final rows ({ uid, name, place, right, best }).
+     Only this phone's words: the room's own snapshot ranks the rows and scores. */
+  function roomEndSummary(settings, total, rows, me) {
+    var top = rows[0];
+    var meWon = top && top.uid === me && !(rows[1] && rows[1].place === 1);
+    var s = {
+      headline: meWon ? t('ncYouWin', 'You win the number race!')
+        : top ? t('ncWinner', '{name} wins the number race!', { name: top.name }) : t('gsOver', 'Game over')
+    };
+    if (settings.mode === 'sprint') {
+      s.lines = {};
+      rows.forEach(function (r) {
+        var bits = [t('ncNRight', '{n} right', { n: r.right || 0 })];
+        if (r.best > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: r.best }));
+        s.lines[r.uid] = bits.join(' · ');
+      });
+    } else {
+      s.lines = FF.GameUI.roomLines(rows, total);
+    }
+    return s;
+  }
+
   /* ================= solo and turns ================= */
 
   function scorerList(config) {
@@ -745,7 +804,7 @@ window.FF = window.FF || {};
 
     function next() {
       idx++;
-      if (idx >= plan.length) { recap(); return; }
+      if (idx >= plan.length) { end(); return; }
       render();
     }
 
@@ -1022,77 +1081,10 @@ window.FF = window.FF || {};
       show();
     }
 
-    function recap() {
+    /* The run is over: the shared end screen draws the ranking, this is what this phone adds to it. */
+    function end() {
       api.shell.hideTimer();
       api.shell.setOnTick(null);
-      FF.ui.clear(cardHost);
-      FF.ui.clear(f.panel);
-      FF.ui.clear(f.chips);
-      head.style.display = 'none';
-      f.root.classList.add('is-recap');
-      var box = FF.ui.div('nc-recap');
-      var pct = totals.played ? Math.round(totals.right / totals.played * 100) : 0;
-      var ringEl = FF.ui.div('nc-recap__ring');
-      ringEl.style.setProperty('--p', String(pct));
-      ringEl.appendChild(FF.ui.span('', pct + '%'));
-      box.appendChild(ringEl);
-      box.appendChild(FF.ui.el('h2', { class: 'nc-h nc-h--xl' },
-        cfg.mode === 'target' ? t('ncRecapTarget', '{c} of {a} targets hit', { c: totals.right, a: totals.played })
-          : t('ncRecapTitle', '{c} of {a} right', { c: totals.right, a: totals.played })));
-      box.appendChild(FF.ui.el('p', { class: 'nc-note' }, summary(cfg)));
-      var people = FF.ui.el('ol', { class: 'nc-board nc-board--big' });
-      scorers.slice().sort(function (a, b) { return (api.scoring.get(b.id) || 0) - (api.scoring.get(a.id) || 0); }).forEach(function (e, i) {
-        var s = stats[e.id];
-        var li = FF.ui.el('li', { class: 'nc-row' + (i === 0 ? ' is-top' : '') });
-        li.appendChild(FF.ui.span('nc-row__place', String(i + 1)));
-        var ava = FF.ui.span('nc-row__ava');
-        if (FF.Players && FF.Players.avatarEl) ava.appendChild(FF.Players.avatarEl(e, ''));
-        li.appendChild(ava);
-        var who = FF.ui.span('nc-row__name');
-        who.appendChild(FF.ui.span('', e.name || t('playerLabel', 'Player')));
-        var bits = [t('qmRightOf', '{c}/{a} right', { c: s.right, a: s.played })];
-        if ((turn.best[e.id] || 0) > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: turn.best[e.id] }));
-        who.appendChild(FF.ui.span('nc-row__meta', bits.join(' · ')));
-        li.appendChild(who);
-        li.appendChild(FF.ui.span('nc-row__pts', FF.util.formatNumber(api.scoring.get(e.id) || 0)));
-        people.appendChild(li);
-      });
-      box.appendChild(people);
-      var check = [];
-      played.forEach(function (p) {
-        if (p.sprint) {
-          for (var i = 0; i < p.sprint.i; i++) { /* sprint misses are shown in the bar at the time */ }
-          return;
-        }
-        if (!p.ok) check.push(p);
-      });
-      if (check.length) {
-        box.appendChild(FF.ui.el('h3', { class: 'nc-h' }, t('ncToCheck', 'Sums to check')));
-        var list = FF.ui.el('ul', { class: 'nc-learn' });
-        check.forEach(function (p) {
-          var it = p.item, text;
-          if (it.kind === 'chain') text = R.chainText(it);
-          else if (it.kind === 'target') text = t('ncMakeFrom', 'Make {t} from {tiles}: {w}', { t: it.target, tiles: it.tiles.join(', '), w: stepLines(it.solution).join(' · ') });
-          else text = it.text.replace('?', String(it.answer));
-          var li = FF.ui.el('li', {});
-          li.appendChild(FF.ui.el('p', { class: 'nc-learn__text' }, text));
-          if (n > 1) li.appendChild(FF.ui.el('p', { class: 'nc-learn__who' }, p.who.name || ''));
-          list.appendChild(li);
-        });
-        box.appendChild(list);
-      }
-      var go = FF.ui.el('button', { type: 'button', class: 'nc-btn nc-btn--go nc-btn--big' });
-      go.appendChild(icon('trophy'));
-      go.appendChild(FF.ui.span('', t('seeResults', 'See results')));
-      go.addEventListener('click', end);
-      box.appendChild(go);
-      f.panel.appendChild(box);
-      api.audio.play('winner');
-      if (pct >= 80 && animationsOn() && FF.Confetti) FF.Confetti.burst(90);
-      if (FF.Nav && FF.Nav.focusFirst) FF.Nav.focusFirst(box);
-    }
-
-    function end() {
       var res = api.scoring.results ? api.scoring.results() : null;
       var best = 0, fastest = null;
       Object.keys(stats).forEach(function (id) {
@@ -1103,7 +1095,15 @@ window.FF = window.FF || {};
       if (best >= 5) ach.push('streak5');
       if (best >= 10) ach.push('streak10');
       if (cfg.mode !== 'sprint' && totals.played > 0 && totals.right === totals.played) ach.push('perfect');
-      api.end({ results: (res && res.results) || [], winnerId: res ? res.winnerId : null, bestStreak: best, fastest: fastest, quizCorrect: totals.right, quizAnswered: totals.played, achievements: ach });
+      var shown = {};
+      scorers.forEach(function (e) { shown[e.id] = { right: stats[e.id].right, played: stats[e.id].played, best: turn.best[e.id] || 0 }; });
+      var check = [];
+      played.forEach(function (p) { if (!p.sprint && !p.ok) check.push({ item: p.item, who: p.who }); });
+      api.end({
+        results: (res && res.results) || [], winnerId: res ? res.winnerId : null, bestStreak: best, fastest: fastest,
+        quizCorrect: totals.right, quizAnswered: totals.played, achievements: ach,
+        summary: endSummary(cfg, totals, scorers, shown, check)
+      });
     }
 
     next();
@@ -1111,7 +1111,6 @@ window.FF = window.FF || {};
 
   /* ================= online Race ================= */
 
-  var AUTO_SCORES_MS = 90000;
   var NUDGE_MS = 8000;
 
   /* The chain as the referee publishes it: the start, then the step on show, then "= ?". */
@@ -1164,7 +1163,7 @@ window.FF = window.FF || {};
     api.shell.hideTimer();
     if (FF.Race && FF.Race.begin) FF.Race.begin(api.def.id, { rounds: 1, mode: 'parallel' });
     var client = FF.NumberChallengeClient.create({ room: room, onChange: schedule });
-    var ended = false, pending = null, nudged = {}, autoScores = null;
+    var ended = false, pending = null, nudged = {};
     var shownRound = null, board = null, card = null, sentText = null, revealShown = null, finishedShown = false, opened = null;
     var sprint = null;     // this phone's own marking of its Sprint
     var lastScores = {};
@@ -1195,13 +1194,12 @@ window.FF = window.FF || {};
       ended = true;
       clearInterval(ticker);
       if (pending) clearTimeout(pending);
-      if (autoScores) clearTimeout(autoScores);
       if (board) board.destroy();
       client.stop();
       if (FF.Race && FF.Race.end) { try { FF.Race.end(); } catch (e) { /* not running */ } }
     }
     /* Off the page (the player left, or another game took the screen): end nothing but this screen. */
-    function finish() { if (ended) return; var here = f.root.isConnected; cleanup(); if (here) api.end({}); }
+    function finish(summary) { if (ended) return; var here = f.root.isConnected; cleanup(); if (here) api.end(summary ? { summary: summary } : {}); }
     function maybeNudge(key, due) {
       if (nudged[key] || !due) return;
       if (client.serverNow() - due < NUDGE_MS) return;
@@ -1520,62 +1518,10 @@ window.FF = window.FF || {};
 
     function showEnd(nc, v) {
       finishedShown = true;
-      if (board) board.destroy();
-      board = null;
-      ring.idle();
-      head.style.display = 'none';
-      FF.ui.clear(cardHost);
-      FF.ui.clear(f.panel);
-      f.root.classList.add('is-recap');
-      var rows = (nc.result && nc.result.rows) || [];
-      var box = FF.ui.div('nc-recap nc-recap--room');
-      var top = rows[0];
-      var meWon = top && top.uid === v.uid && !(rows[1] && rows[1].place === 1);
-      box.appendChild(FF.ui.el('h2', { class: 'nc-h nc-h--xl' }, meWon ? t('ncYouWin', 'You win the number race!')
-        : top ? t('ncWinner', '{name} wins the number race!', { name: who(top.uid).name }) : t('gsOver', 'Game over')));
-      var podium = FF.ui.div('nc-podium');
-      [1, 0, 2].forEach(function (i) {
-        var r = rows[i];
-        if (!r) return;
-        var col = FF.ui.div('nc-podium__col nc-podium__col--' + (i + 1));
-        var ava = FF.ui.span('nc-podium__ava');
-        if (FF.Players && FF.Players.avatarEl) ava.appendChild(FF.Players.avatarEl(who(r.uid), ''));
-        col.appendChild(ava);
-        col.appendChild(FF.ui.span('nc-podium__name', who(r.uid).name));
-        col.appendChild(FF.ui.span('nc-podium__pts', FF.util.formatNumber(r.points || 0)));
-        var step = FF.ui.div('nc-podium__step');
-        step.appendChild(FF.ui.span('', String(r.place || i + 1)));
-        col.appendChild(step);
-        podium.appendChild(col);
+      var rows = ((nc.result && nc.result.rows) || []).map(function (r) {
+        return { uid: r.uid, name: who(r.uid).name, place: r.place, right: r.right, best: r.best };
       });
-      box.appendChild(podium);
-      var listEl = FF.ui.el('ol', { class: 'nc-board nc-board--big' });
-      rows.forEach(function (r) {
-        var li = FF.ui.el('li', { class: 'nc-row' + (r.uid === v.uid ? ' is-me' : '') + (r.place === 1 ? ' is-top' : '') });
-        li.appendChild(FF.ui.span('nc-row__place', String(r.place)));
-        var ava = FF.ui.span('nc-row__ava');
-        if (FF.Players && FF.Players.avatarEl) ava.appendChild(FF.Players.avatarEl(who(r.uid), ''));
-        li.appendChild(ava);
-        var nm = FF.ui.span('nc-row__name');
-        nm.appendChild(FF.ui.span('', who(r.uid).name));
-        var bits = [nc.settings.mode === 'sprint' ? t('ncNRight', '{n} right', { n: r.right || 0 }) : t('qmRightOf', '{c}/{a} right', { c: r.right || 0, a: nc.total })];
-        if (r.best > 1) bits.push(t('qmBestStreak', 'best streak {n}', { n: r.best }));
-        nm.appendChild(FF.ui.span('nc-row__meta', bits.join(' · ')));
-        li.appendChild(nm);
-        li.appendChild(FF.ui.span('nc-row__pts', FF.util.formatNumber(r.points || 0)));
-        listEl.appendChild(li);
-      });
-      box.appendChild(listEl);
-      var go = FF.ui.el('button', { type: 'button', class: 'nc-btn nc-btn--go nc-btn--big' });
-      go.appendChild(icon('trophy'));
-      go.appendChild(FF.ui.span('', t('srtSeeScores', 'See scores')));
-      go.addEventListener('click', function () { api.audio.play('click'); finish(); });
-      box.appendChild(go);
-      f.panel.appendChild(box);
-      api.audio.play(meWon ? 'winner' : 'roundEnd');
-      if (meWon && animationsOn() && FF.Confetti) FF.Confetti.burst(100);
-      if (FF.Nav && FF.Nav.focusFirst) FF.Nav.focusFirst(box);
-      if (!autoScores) autoScores = setTimeout(finish, AUTO_SCORES_MS);
+      finish(roomEndSummary(nc.settings, nc.total, rows, v.uid));
     }
 
     render();
@@ -1615,6 +1561,7 @@ window.FF = window.FF || {};
 
   FF.registerGame({
     id: 'numberChallenge',
+    setup: true,
     name: 'Number Challenge',
     description: 'Mental maths four ways: quick sums, a sprint against the clock, running-total chains and make-the-target puzzles.',
     category: 'numbers',
@@ -1643,10 +1590,14 @@ window.FF = window.FF || {};
       var playMode = playModeOf(api.config);
       if (api.config.daily || api.config.challenge) { play(api, R.STANDARD, seed, 'solo'); return; }
       var players = playMode === 'turn' ? scorerList(api.config).length : 1;
-      setupScreen(api, players, function (cfg) {
-        if (!stillShown(api)) return;
-        if (!R.isStandard(cfg)) api.config.customRules = true;
-        play(api, cfg, seed, playMode);
+      FF.GameUI.setupOrReplay(api, {
+        key: SETUP_KEY, sanitize: R.sanitize,
+        show: function (go) { setupScreen(api, players, go); },
+        play: function (cfg) {
+          if (!stillShown(api)) return;
+          if (!R.isStandard(cfg)) api.config.customRules = true;
+          play(api, cfg, seed, playMode);
+        }
       });
     }
   });
@@ -1655,6 +1606,6 @@ window.FF = window.FF || {};
     frame: frame, sumCard: sumCard, choiceBoard: choiceBoard, numberPad: numberPad, chainCard: chainCard,
     targetBoard: targetBoard, targetCard: targetCard, revealBar: revealBar, timerRing: timerRing, flame: flame, chip: chip,
     summary: summary, modeName: modeName, levelName: levelName, timeName: timeName, speedName: speedName, stepLines: stepLines,
-    look: look, settingsFor: settingsFor, turnPlan: turnPlan, room: ROOM, online: online
+    endSummary: endSummary, roomEndSummary: roomEndSummary, look: look, settingsFor: settingsFor, turnPlan: turnPlan, room: ROOM, online: online
   };
 })();

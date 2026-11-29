@@ -874,7 +874,9 @@ window.FF = window.FF || {};
       ranked.forEach(function (r) {
         var had = bestFor(r.who.id, cfg);
         if (!had || r.st.longest > had.longest || r.st.points > had.points) {
-          if (had && r.st.longest > had.longest) bestsNow[r.who.id] = { isNew: true };
+          // Beating the stored longest, or, on a first-ever run, beating nothing at all.
+          // A run that remembered none of it has no best to report.
+          if (r.st.longest > (had ? had.longest : 0)) bestsNow[r.who.id] = { isNew: true };
           saveBest(r.who.id, cfg, r.st);
         }
         var now = bestFor(r.who.id, cfg);

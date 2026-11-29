@@ -379,3 +379,106 @@ test('wm endless: boards grow from 3 to 24, twists unlock with size, never three
   assertEqual(R.twistsAllowed('endless', 7).join(), 'gone,added,swapped');
   assertEqual(R.twistsAllowed('endless', 8).join(), 'gone,added,swapped,several');
 });
+
+/* ---------- one end screen, one settings screen ---------- */
+
+function loadGame() {
+  const FF = loadFF(['js/core.js', 'js/i18n.js', 'js/gameUI.js', 'js/gameLength.js'].concat(RULES.slice(1)));
+  FF.__defs = [];
+  FF.registerGame = function (def) { FF.__defs.push(def); };
+  require('vm').runInContext(read('js/games/whatsMissing.js'), FF.__sandbox, { filename: 'whatsMissing.js' });
+  return FF;
+}
+function roundOf(FF, twist) {
+  const R = FF.WhatsMissingRules;
+  const cfg = Object.assign({}, R.STANDARD, { twists: 'mix' });
+  for (let k = 0; k < 200; k++) { const rd = R.deal(cfg, 7, k, { step: k }); if (rd.twist === twist) return rd; }
+  throw new Error('no ' + twist + ' board found');
+}
+
+test('whatsMissing: endSummary carries what the old results screens showed', function () {
+  const FF = loadGame();
+  const G = FF.WhatsMissingGame;
+  const R = FF.WhatsMissingRules;
+  const cfg = R.STANDARD;
+  const gone = roundOf(FF, 'gone');
+  const added = roundOf(FF, 'added');
+  const history = [
+    { round: gone, ok: true, who: 'me', points: 7 },
+    { round: added, ok: false, who: 'me', points: 0 }
+  ];
+  const solo = [{ id: 'me', name: 'Ben' }];
+  const st = { me: { right: 6, played: 8, best: 4, reached: 0 } };
+  const s = G.endSummary(cfg, { right: 6, played: 8 }, solo, st, history, null);
+  assertEqual(s.headline, '6 of 8 boards spotted');
+  assertEqual(s.kicker, G.summary(cfg));
+  assertEqual(s.ring, { value: 0.75, label: 'Spotted' });
+  assertEqual(s.stats.map(function (x) { return x.label + '=' + x.value; }), ['Best streak=4']);
+  assert(s.stats.length <= 3, 'a ring leaves room for three stats');
+  assert(!s.lines && !s.panel, 'one player, and the answers are a list');
+  assertEqual(s.rounds.length, 2);
+  assertEqual(s.rounds[0], { label: G.cardName(gone.answer.ids[0]), mark: 'right', points: 7, note: 'Gone' });
+  assertEqual([s.rounds[1].mark, s.rounds[1].note, s.rounds[1].label], ['wrong', 'Added', G.cardName(added.answer.ids[0])]);
+  const two = G.endSummary(cfg, { right: 7, played: 10 }, [{ id: 'a', name: 'Amy' }, { id: 'b', name: 'Ben' }],
+    { a: { right: 5, played: 5, best: 3, reached: 0 }, b: { right: 2, played: 5, best: 1, reached: 0 } },
+    [{ round: gone, ok: true, who: 'a', points: 7 }, { round: added, ok: false, who: 'b', points: 0 }], null);
+  assertEqual(two.lines.a, '5/5 right · best streak 3');
+  assertEqual(two.lines.b, '2/5 right');
+  assertEqual([two.rounds[0].note, two.rounds[1].note], ['Gone · Amy', 'Added · Ben'], 'with turns each answer names who played it');
+});
+
+test('whatsMissing: Endless ends on how many pictures you reached, and passes the best through', function () {
+  const FF = loadGame();
+  const G = FF.WhatsMissingGame;
+  const cfg = Object.assign({}, FF.WhatsMissingRules.STANDARD, { level: 'endless' });
+  const solo = [{ id: 'me', name: 'Ben' }];
+  const st = { me: { right: 5, played: 6, best: 5, reached: 9 } };
+  const fresh = G.endSummary(cfg, { right: 5, played: 6 }, solo, st, [], { isNew: true });
+  assertEqual(fresh.headline, 'You reached 9 pictures');
+  assertEqual(fresh.best, { isNew: true });
+  assert(!fresh.ring, 'no percentage in Endless');
+  const old = G.endSummary(cfg, { right: 5, played: 6 }, solo, st, [], { value: 12 });
+  assertEqual(old.best, { text: 'Your best: 12 pictures' });
+  const two = G.endSummary(cfg, { right: 5, played: 6 }, [{ id: 'a', name: 'Amy' }, { id: 'b', name: 'Ben' }],
+    { a: st.me, b: { right: 1, played: 2, best: 1, reached: 4 } }, [], null);
+  // Several players: the one who actually got furthest, not "you".
+  assertEqual(two.headline, 'Amy reached 9 pictures');
+  assertEqual(two.lines.b, '1/2 right · 4 pictures');
+});
+
+test('whatsMissing: the room ending sends only this game, never its own ranked rows', function () {
+  const FF = loadGame();
+  const rows = [{ uid: 'a', place: 1, points: 90, right: 8, best: 5 }, { uid: 'b', place: 2, points: 40, right: 3, best: 1 }];
+  const who = function (u) { return { name: u === 'a' ? 'Amy' : 'Ben' }; };
+  const cfg = FF.WhatsMissingRules.STANDARD;
+  const s = FF.WhatsMissingGame.roomSummary(rows, 10, 'a', who, cfg);
+  assertEqual(s.headline, 'You spotted the most!');
+  assertEqual(s.kicker, FF.WhatsMissingGame.summary(cfg));
+  assertEqual([s.lines.a, s.lines.b], ['8/10 right · best streak 5', '3/10 right']);
+  assert(!s.ranked && !s.results && !s.scores, 'no ranked rows of its own');
+  assertEqual(FF.WhatsMissingGame.roomSummary(rows, 10, 'b', who, cfg).headline, 'Amy spotted the most!');
+  assertEqual(FF.WhatsMissingGame.roomSummary([], 10, 'b', who, cfg).headline, 'Game over');
+});
+
+test('whatsMissing: has its own setup, with the length and answer time in it, and replays the saved one', function () {
+  const FF = loadGame();
+  const def = FF.__defs[0];
+  assertEqual(def.setup, true);
+  const G = FF.WhatsMissingGame;
+  const R = FF.WhatsMissingRules;
+  const d = G.sanitizeSetup({});
+  assertEqual([d.length, d.clock, d.timer], ['normal', 0, 20]);
+  const c = G.sanitizeSetup({ level: 'hard', length: 'long', clock: 600, timer: 0 });
+  assertEqual([c.level, c.length, c.clock, c.timer], ['hard', 'long', 600, 0]);
+  assertEqual(G.sanitizeSetup({ timer: -3 }).timer, 20);
+  assert(G.isStandardSetup(d), 'the defaults are the standard run, so a ranked solo run stays ranked');
+  assert(G.isStandardSetup(G.sanitizeSetup({ length: 'long', clock: 300 })), 'the length is judged by the platform, not by the rules');
+  assert(!G.isStandardSetup(G.sanitizeSetup({ timer: 30 })), 'a different answer time is a custom run');
+  assert(!G.isStandardSetup(G.sanitizeSetup({ timer: 0 })), 'no answer clock is a custom run');
+  assert(!G.isStandardSetup(Object.assign({}, d, { twists: 'mix' })), 'the rules still count');
+  assert(R.isStandard(d), 'the rules ignore the setup extras');
+  let seen = null;
+  FF.GameUI = Object.assign({}, FF.GameUI || {}, { setupOrReplay: function (a, o) { seen = o; } });
+  def.start({ config: {}, shell: {} });
+  assertEqual([seen && seen.key, seen && seen.sanitize === G.sanitizeSetup], ['whatsMissing:setup:v2', true]);
+});

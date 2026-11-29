@@ -1090,7 +1090,9 @@ window.FF = window.FF || {};
       var had = bests()[r.who.id + '|' + key(cfg)];
       if (!had || r.st.value > had.value) {
         saveBest(r.who.id, cfg, r.st);
-        if (had) bestsNow[r.who.id] = { isNew: true };
+        // A first-ever run sets the best too, and the end screen should say so — unless there
+        // was nothing to set, when "New personal best!" would be noise.
+        if (had || r.st.value > 0) bestsNow[r.who.id] = { isNew: true };
       } else if (had.value > r.st.value) {
         bestsNow[r.who.id] = { value: had.value };
       }

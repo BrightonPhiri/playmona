@@ -293,6 +293,14 @@ window.FF = window.FF || {};
     if (ch.kind === 'contain') return t('scSayContain', 'Words that contain {a}', { a: up(ch.a) });
     return t('scSayBoth', 'Words that start with {a} and end with {b}', { a: up(ch.a), b: up(ch.b) });
   }
+  /* Which kind of challenge a round was. The short text alone ('C…') does not say, and in a
+     Mixed run every round can be a different kind. */
+  function kindLabel(k) {
+    if (k === 'start') return t('scModeStart', 'Start');
+    if (k === 'contain') return t('scModeContain', 'Contain');
+    if (k === 'end') return t('scModeEnd', 'End');
+    return t('scKindBoth', 'Start and end');
+  }
   function shortText(ch) {
     if (ch.kind === 'start') return up(ch.a) + '…';
     if (ch.kind === 'end') return '…' + up(ch.a);
@@ -867,7 +875,7 @@ window.FF = window.FF || {};
       plan.forEach(function (ch, i) {
         var r = top.rounds[i];
         if (!r) return;
-        s.rounds.push({ label: shortText(ch), note: t('scNWords', '{n} words', { n: r.words }), points: r.points, mark: r.words ? 'right' : 'wrong' });
+        s.rounds.push({ label: kindLabel(ch.kind) + ' · ' + shortText(ch), note: t('scNWords', '{n} words', { n: r.words }), points: r.points, mark: r.words ? 'right' : 'wrong' });
       });
     } else {
       s.lines = {};
@@ -888,7 +896,9 @@ window.FF = window.FF || {};
       var had = bestFor(r.who.id, cfg);
       if (!had || r.st.points > had.points) {
         saveBest(r.who.id, cfg, r.st);
-        if (had) bestsNow[r.who.id] = { isNew: true };
+        // A first-ever run sets the best too, and the end screen should say so — unless there
+        // was nothing to set: "New personal best!" under "No words this time" is noise.
+        if (had || r.st.points > 0) bestsNow[r.who.id] = { isNew: true };
       } else if (had.points > r.st.points) {
         bestsNow[r.who.id] = { value: had.points };
       }
@@ -956,7 +966,7 @@ window.FF = window.FF || {};
     defaults: defaults, sanitize: sanitize, isStandard: isStandard, key: key,
     fits: fits, normalize: normalize, check: check, wordPoints: wordPoints, tally: tally, gameTotals: gameTotals,
     challenge: challenge, kindFor: kindFor, deal: deal, answers: answers, playable: playable,
-    sentence: sentence, shortText: shortText, summary: summary, fields: fields, reasonText: reasonText,
+    sentence: sentence, shortText: shortText, kindLabel: kindLabel, summary: summary, fields: fields, reasonText: reasonText,
     roomSeconds: roomSeconds, ROOM: ROOM, endSummary: endSummary
   };
 
