@@ -274,6 +274,53 @@ window.FF = window.FF || {};
     }
   };
 
+  /* ---------- Automation (Content Studio) ----------
+     The local Content Studio (studio/) plays games on camera. It sets window.__pmStudio
+     before the app loads; without it every call here returns at once and nothing changes
+     for players. Games emit() the moments worth showing and provide() a read-only view
+     of their state. Times are epoch ms (timeOrigin + now) so they line up with the
+     recording's frame timestamps. */
+  var _autoState = null;
+  function _autoNow() {
+    var p = window.performance;
+    if (p && p.now && p.timeOrigin) return p.timeOrigin + p.now();
+    return Date.now();
+  }
+  FF.Automation = {
+    enabled: function () { return !!window.__pmStudio; },
+
+    emit: function (type, data) {
+      var s = window.__pmStudio;
+      if (!s) return;
+      var ev = { t: _autoNow(), type: String(type), data: data == null ? null : data };
+      try {
+        if (s.events && s.events.push) s.events.push(ev);
+        if (typeof window.__pmEmit === 'function') window.__pmEmit(JSON.stringify(ev));
+      } catch (e) { /* never let the studio break a game */ }
+    },
+
+    // getState() returns plain data (copies, not live arrays). Pass null to clear.
+    provide: function (gameId, getState) {
+      if (!window.__pmStudio) return;
+      _autoState = getState ? { id: gameId, get: getState } : null;
+    },
+
+    state: function () {
+      if (!window.__pmStudio || !_autoState) return null;
+      try {
+        var st = _autoState.get() || {};
+        st.game = _autoState.id;
+        return st;
+      } catch (e) { return null; }
+    },
+
+    // A seed chosen by the studio, so a run can be dealt again.
+    seed: function () {
+      var s = window.__pmStudio;
+      return s && s.seed ? String(s.seed) : null;
+    }
+  };
+
   /* ---------- Error boundary ---------- */
   /* Link to another page. The live site uses clean URLs (/play, /privacy);
      a page opened from disk needs the real file name. */

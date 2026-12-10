@@ -276,6 +276,25 @@ window.FF = window.FF || {};
     var over = false;
     var open = !opts.racing;
     var flashing = null;   // timeout while the last word shows its result
+    var auto = FF.Automation;
+    function word() { return picked.map(function (x) { return x.ch; }).join(''); }
+    // Read-only view for the Content Studio (does nothing without it).
+    auto.provide('letterRush', function () {
+      var timer = api.shell.getTimer ? api.shell.getTimer() : null;
+      return {
+        phase: over ? 'over' : (open ? 'play' : 'wait'),
+        letters: rack.letters.join(''),
+        min: rack.min,
+        used: tiles.map(function (x) { return x.used; }),
+        word: word(),
+        found: found.slice(),
+        score: score,
+        hints: hints,
+        flashing: !!flashing,
+        timeLeft: seconds && timer ? timer.getRemaining() : null,
+        targets: rack.words.length
+      };
+    });
 
     FF.ui.clear(root); theme(api, true);
     api.shell.hideTimer();
@@ -301,7 +320,8 @@ window.FF = window.FF || {};
       s.appendChild(FF.ui.span('lr-stat__label', label));
       return s;
     }
-    hud.appendChild(stat(scoreNum, t('lrPoints', 'Points')));
+    var pointsStat = stat(scoreNum, t('lrPoints', 'Points'));
+    hud.appendChild(pointsStat);
     hud.appendChild(stat(wordsNum, t('lrWords', 'Words'), FF.ui.span('lr-stat__of', '/' + rack.words.length)));
     var rankBox = FF.ui.div('lr-rank');
     var rankName = FF.ui.div('lr-rank__name', '');
@@ -347,6 +367,9 @@ window.FF = window.FF || {};
     controls.appendChild(deleteBtn);
     controls.appendChild(enterBtn);
     board.appendChild(controls);
+    // Celebrations float over the board and never take a tap.
+    var fx = FF.ui.el('div', { class: 'lr-fx', 'aria-hidden': 'true' });
+    board.appendChild(fx);
     stage.appendChild(board);
 
     // ---- Words found ----
@@ -439,6 +462,44 @@ window.FF = window.FF || {};
       hintBtn.disabled = !hints || !open;
     }
 
+    // A short-lived element in the FX layer.
+    function float(cls, build, ms) {
+      var el = FF.ui.div(cls);
+      build(el);
+      fx.appendChild(el);
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, ms);
+      return el;
+    }
+
+    // "+4" floats up off the Points counter; the message line already names the word.
+    function popPoints(pts, bonus) {
+      if (!animate) return;
+      var el = FF.ui.el('span', { class: 'lr-pop' + (bonus ? ' lr-pop--bonus' : ''), 'aria-hidden': 'true' }, '+' + pts);
+      pointsStat.appendChild(el);
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 1000);
+    }
+
+    // The rush word gets the whole board for a moment.
+    function rushBanner(word, pts) {
+      float('lr-banner' + (animate ? '' : ' is-still'), function (el) {
+        el.appendChild(FF.ui.span('lr-banner__kicker', t('lrRushBanner', 'Rush word!')));
+        el.appendChild(FF.ui.span('lr-banner__word', upper(word)));
+        el.appendChild(FF.ui.span('lr-banner__pts', '+' + pts));
+      }, 1700);
+    }
+
+    // Ten seconds to go: said out loud on the board, not only by the bar and the beeps.
+    var warned = false;
+    function warnTime(rem) {
+      if (warned || !seconds || seconds < 20 || rem > 10 || rem <= 0) return;
+      warned = true;
+      float('lr-warn' + (animate ? '' : ' is-still'), function (el) {
+        el.appendChild(icon('timer'));
+        el.appendChild(FF.ui.span('', t('lrTenLeft', '10 seconds left!')));
+      }, 1900);
+      auto.emit('lr.warn', { seconds: 10 });
+    }
+
     function say(kind, text) {
       FF.ui.clear(msg);
       msg.className = 'lr-msg' + (kind ? ' lr-msg--' + kind : '');
@@ -463,6 +524,7 @@ window.FF = window.FF || {};
       settleFlash();
       tile.used = true;
       picked.push(tile);
+      auto.emit('lr.pick', { letter: tile.ch, index: tile.id, word: word() });
       api.audio.play('tap');
       renderRack();
       renderWord();
@@ -473,6 +535,7 @@ window.FF = window.FF || {};
       settleFlash();
       var tile = picked.splice(i, 1)[0];
       if (tile) tile.used = false;
+      if (tile) auto.emit('lr.unpick', { letter: tile.ch, index: tile.id, word: word() });
       renderRack();
       renderWord();
     }
@@ -494,7 +557,8 @@ window.FF = window.FF || {};
       flashing = setTimeout(function () { flashing = null; clearPicked(); if (after) after(); }, state === 'good' || state === 'rush' ? 420 : 520);
     }
 
-    function reject(text) {
+    function reject(text, why, w) {
+      auto.emit('lr.reject', { word: w, reason: why });
       say('bad', text);
       api.audio.play('wrong');
       flash('bad');
@@ -504,14 +568,14 @@ window.FF = window.FF || {};
       if (over || !open || flashing) return;
       var word = picked.map(function (x) { return x.ch; }).join('');
       if (!word) { say('tip', t('lrTapFirst', 'Tap letters first, then Enter.')); return; }
-      if (word.length < rack.min) { reject(t('lrShort', 'Words need at least {n} letters.', { n: rack.min })); return; }
+      if (word.length < rack.min) { reject(t('lrShort', 'Words need at least {n} letters.', { n: rack.min }), 'short', word); return; }
       if (foundSet[word]) {
-        reject(t('lrAgain', 'You already have {w}.', { w: upper(word) }));
+        reject(t('lrAgain', 'You already have {w}.', { w: upper(word) }), 'again', word);
         var chip = foundBox.querySelector('[data-word="' + word + '"]');
         if (chip && animate) { chip.classList.remove('lr-chip--pulse'); void chip.offsetWidth; chip.classList.add('lr-chip--pulse'); }
         return;
       }
-      if (!FF.Words.isWord(word)) { reject(t('lrNotWord', '{w} is not in the word list.', { w: upper(word) })); return; }
+      if (!FF.Words.isWord(word)) { reject(t('lrNotWord', '{w} is not in the word list.', { w: upper(word) }), 'notWord', word); return; }
 
       var pts = points(word, size);
       var isRush = word.length === size;
@@ -523,9 +587,14 @@ window.FF = window.FF || {};
       api.shell.updateScores(entity.id);
       var r = renderHud();
       renderFound(word);
+      auto.emit('lr.accept', {
+        word: word, points: pts, score: score, rush: isRush, bonus: !rack.target[word],
+        rank: r.name, rankIndex: r.index, rankUp: r.index > before, found: found.length
+      });
 
       if (isRush) {
         say('rush', t('lrRush', 'Rush word! +{n}', { n: pts }));
+        rushBanner(word, pts);
         api.audio.play('streak');
         if (animate && FF.Confetti) FF.Confetti.burst(90);
       } else if (r.index > before) {
@@ -535,6 +604,7 @@ window.FF = window.FF || {};
         say('good', (rack.target[word] ? '' : t('lrBonus', 'Bonus word') + ' · ') + '+' + pts + ' ' + upper(word));
         api.audio.play('correct');
       }
+      if (!isRush) popPoints(pts, !rack.target[word]);
       flash(isRush ? 'rush' : 'good');
     }
 
@@ -548,6 +618,7 @@ window.FF = window.FF || {};
       hints--;
       renderHint();
       var shown = upper(w.slice(0, w.length >= 6 ? 2 : 1));
+      auto.emit('lr.hint', { left: hints, length: w.length, starts: shown });
       say('tip', t('lrHintText', 'Try a {n}-letter word that starts with {s}', { n: w.length, s: shown }));
       api.audio.play('select');
     }
@@ -585,6 +656,9 @@ window.FF = window.FF || {};
       over = true;
       if (flashing) { clearTimeout(flashing); flashing = null; }
       document.removeEventListener('keydown', onKey);
+      var timer = api.shell.getTimer ? api.shell.getTimer() : null;
+      auto.emit('lr.turnEnd', { score: score, words: found.slice(), timeLeft: seconds && timer ? timer.getRemaining() : null });
+      auto.provide('letterRush', null);
       api.shell.setOnTick(null);
       api.shell.hideTimer();
       api.audio.play('roundEnd');
@@ -596,8 +670,12 @@ window.FF = window.FF || {};
       renderRack();
       renderWord();
       renderHint();
+      auto.emit('lr.turnStart', {
+        letters: rack.letters.join(''), min: rack.min, seconds: seconds, targets: rack.words.length,
+        total: rack.total, rush: rack.words.filter(function (w) { return w.length === size; }), key: rack.key
+      });
       if (seconds) {
-        api.shell.setOnTick(function (rem) { if (meter) meter.set(rem / seconds); });
+        api.shell.setOnTick(function (rem) { if (meter) meter.set(rem / seconds); warnTime(rem); });
         api.shell.setTimer(seconds, finish);
       }
       api.audio.play('roundStart');
@@ -643,6 +721,12 @@ window.FF = window.FF || {};
       return s;
     }
     var targetFound = result.words.filter(function (w) { return rack.target[w]; }).length;
+    FF.Automation.emit('lr.summary', {
+      score: result.score, rank: r.name, rankIndex: r.index, words: result.words.slice(),
+      targetsFound: targetFound, targets: rack.words.length, total: rack.total,
+      rush: rack.words.filter(function (w) { return w.length === rack.letters.length; }),
+      missed: missedWords(rack, result.words)
+    });
     stats.appendChild(stat(FF.util.formatNumber(result.score), t('lrPoints', 'Points')));
     stats.appendChild(stat(targetFound + '/' + rack.words.length, t('lrWords', 'Words')));
     var best = bestWord(result.words);
