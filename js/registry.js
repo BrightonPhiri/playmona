@@ -850,8 +850,10 @@ window.FF = window.FF || {};
         config.challengeSeed = config.challenge.seed;
         return FF.Random.roundSeed('ch|' + config.challenge.seed, def.id, 'init');
       }
-      if (config.tournament || !FF.Leaderboards || !FF.Leaderboards.challengeable(config)) return null;
-      config.challengeSeed = FF.Random.newSeed();
+      // The Content Studio picks its own seed, so any run it records can be dealt again.
+      const studioSeed = FF.Automation ? FF.Automation.seed() : null;
+      if (!studioSeed && (config.tournament || !FF.Leaderboards || !FF.Leaderboards.challengeable(config))) return null;
+      config.challengeSeed = studioSeed || FF.Random.newSeed();
       config.sharedDeal = true;
       config.randomOrder = false;
       return FF.Random.roundSeed('ch|' + config.challengeSeed, def.id, 'init');
@@ -932,6 +934,12 @@ window.FF = window.FF || {};
       // device has to start from the same RNG state or they deal
       // different questions from round one.
       this._applySeed(def, config);
+      if (FF.Automation) {
+        FF.Automation.emit('game.start', {
+          game: def.id, mode: config.mode, difficulty: config.difficulty, length: config.length,
+          timer: config.timer, seed: config.challengeSeed || null
+        });
+      }
 
       const shell = buildShell(def, config, api);
       api.shell = shell;
@@ -1096,6 +1104,7 @@ window.FF = window.FF || {};
       const cur = this.current;
       if (!cur) return;
       results = results || {};
+      if (FF.Automation && !cur.ended) FF.Automation.emit('game.end', { game: cur.def.id, summary: results.summary || null, winnerId: results.winnerId || null });
       if (FF.GameLength) FF.GameLength.stop();
       // Once only: a game clock can end a game whose own code ends it again later.
       if (!(cur.config.room && FF.Room && FF.Room.current())) {

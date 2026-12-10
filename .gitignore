@@ -33,3 +33,7 @@ tools/logos/sheet.html
 
 # Local Celebrations testing data (tools/api/devApp.php)
 tools/api/.dev/
+
+# Content Studio (studio/): local tool, its data lives outside the repo
+studio/storage/
+brag-output/
