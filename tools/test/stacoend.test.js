@@ -197,7 +197,7 @@ test('stacoend: registers for solo, pass and play, rooms and leaderboards', func
   const FF = load();
   const def = FF.__defs.filter(function (d) { return d.id === 'stacoend'; })[0];
   assert(def, 'registered');
-  assertEqual(def.name, 'Stacoend');
+  assertEqual(def.name, 'Word Hooks');
   assertEqual(def.category, 'words');
   assert(def.modes.indexOf('solo') !== -1 && def.modes.indexOf('turn') !== -1, 'solo and pass and play');
   assert(def.room && def.room.fields && def.room.sanitize && def.room.summary, 'lobby settings');
@@ -266,4 +266,12 @@ test('stacoend: has its own setup and replays the saved one', function () {
   def.start({ config: { scorers: [] }, shell: {} });
   assertEqual(seen && seen.key, 'stacoend:setup');
   assertEqual(seen.sanitize, FF.Stacoend.sanitize);
+});
+
+test('stacoend: players see it as Word Hooks; the id stays stacoend', function () {
+  const FF = load(true);
+  const def = FF.__defs[0];
+  assertEqual(def.id, 'stacoend');
+  assertEqual(def.name, 'Word Hooks');
+  assert(/^Word Hooks: /.test(def.description), 'description opens with the name');
 });

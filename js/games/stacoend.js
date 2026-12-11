@@ -1,6 +1,6 @@
 /* ============================================================
    PLAYMONA — games/stacoend.js
-   Stacoend (Start · Contain · End): each round sets a challenge, such
+   Word Hooks (was Stacoend: Start · Middle · End; the id stays 'stacoend'): each round sets a challenge, such
    as "words that start with BR", "IGHT in the middle" or "end with ING".
    A Middle round (kind 'contain' in the code and in rooms) needs letters
    on both sides: BALL does not count for ALL, because it ends with ALL.
@@ -18,7 +18,7 @@
    113,000 English words, js/data/lexicon.js). Only real words count:
    "brxyz" fits BR but is not a word.
 
-   The pure rules are FF.Stacoend (tools/test/stacoend.test.js).
+   The pure rules are FF.Stacoend (the old name lives on in code) (tools/test/stacoend.test.js).
    Looks: css/games.css (.sc-*).
    ============================================================ */
 window.FF = window.FF || {};
@@ -720,7 +720,7 @@ window.FF = window.FF || {};
     var saved = (FF.Storage && FF.Storage.get('stacoend:setup', null)) || null;
     var gs = sanitize(Object.assign({}, defaults(), saved || {}));
     var stage = FF.GameUI.stage({ center: true, className: 'sc sq-setup' });
-    stage.appendChild(FF.GameUI.kicker(t('scName', 'Stacoend')));
+    stage.appendChild(FF.GameUI.kicker(t('scName', 'Word Hooks')));
     stage.appendChild(FF.GameUI.prompt(t('scSetupTitle', 'Start, middle or end?'), 'md'));
 
     var demo = FF.ui.div('sc-demo');
@@ -987,8 +987,8 @@ window.FF = window.FF || {};
 
   FF.registerGame({
     id: 'stacoend',
-    name: 'Stacoend',
-    description: 'Start, Middle, End: race the clock to type real words that start with, have in the middle or end with the letters shown.',
+    name: 'Word Hooks',
+    description: 'Word Hooks: race the clock to type real words that start with, have in the middle or end with the letters shown.',
     category: 'words',
     icon: '🔡',
     players: [1, 8],

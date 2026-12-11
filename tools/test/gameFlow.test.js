@@ -158,7 +158,7 @@ test('end screen: XP gained is the difference recordResult made', function () {
     unlock: function () {}
   };
   FF.Recents = { add: function () {} };
-  FF.GameFlow.current = { def: { id: 'stacoend', name: 'Stacoend', category: 'words' }, config: { mode: 'solo' } };
+  FF.GameFlow.current = { def: { id: 'stacoend', name: 'Word Hooks', category: 'words' }, config: { mode: 'solo' } };
   FF.GameFlow.end({ results: [{ id: 'me', name: 'Me', points: 32, isMe: true }] });
   assertEqual(seen.data.xp, { gained: 16, total: 116 });
 });
