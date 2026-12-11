@@ -823,7 +823,8 @@ window.FF = window.FF || {};
       if (api.config.daily) {
         var day = String(api.config.daily);
         var dp = R.dailyPuzzle(day, puzzles());
-        session(api, R.STANDARD, { puzzle: dp, daily: 'platform', single: true });
+        // A past day played again: that day's puzzle as a plain solo run (the server only takes today's).
+        session(api, R.STANDARD, { puzzle: dp, daily: api.config.dailyPast ? undefined : 'platform', single: true });
         return;
       }
       if (api.config.challenge) {
