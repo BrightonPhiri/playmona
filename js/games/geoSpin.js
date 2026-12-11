@@ -28,6 +28,8 @@ window.FF = window.FF || {};
   function t(key, fallback, vars) { return FF.t ? FF.t(key, fallback, vars) : String(fallback); }
   function store() { return FF.Storage || { get: function (k, d) { return d; }, set: function () {} }; }
   function rand0() { return FF._rand ? FF._rand() : Math.random(); }
+  // The Content Studio's event log (core.js FF.Automation): does nothing for players.
+  function emit(type, data) { if (FF.Automation) FF.Automation.emit(type, data); }
   function reduceMotion() {
     try {
       if (document.documentElement.getAttribute('data-reduce') === '1') return true;
@@ -370,12 +372,14 @@ window.FF = window.FF || {};
       fly(tile.el, s);
       draw();
       if (!quiet) api.audio.play('tap');
+      emit('gs.tile', { ch: tile.ch, slot: s.i, hint: !!quiet });
       if (opts.onChange) opts.onChange();
     }
     function unplace(s, sound) {
       if (locked || !s.tile || s.locked) return;
       s.tile.used = false;
       var back = s.tile.el;
+      emit('gs.back', { ch: s.tile.ch, slot: s.i });
       s.tile = null;
       history = history.filter(function (x) { return x !== s; });
       draw();
@@ -512,6 +516,18 @@ window.FF = window.FF || {};
       text: text,
       used: used,
       wantAt: wantAt,
+      // A plain copy of the board for the Content Studio (FF.Automation.state).
+      peek: function () {
+        return {
+          kind: 'write', open: open && !locked, done: locked,
+          want: slots.map(function (s) { return s.want; }),
+          slots: slots.map(function (s) { return s.tile ? s.tile.ch : ''; }),
+          fixed: slots.map(function (s) { return s.locked; }),
+          tiles: tiles.map(function (tl) { return tl.ch; }),
+          used: tiles.map(function (tl) { return tl.used; }),
+          gone: tiles.map(function (tl) { return tl.gone; })
+        };
+      },
       canHint: function (kind) {
         if (locked || !open) return false;
         if (kind === 'remove') return !used.remove && R.spareTiles(round.tiles, round.letters).some(function (i) { return !tiles[i].gone; });
@@ -579,6 +595,7 @@ window.FF = window.FF || {};
       picked = it;
       api.audio.play('tap');
       draw();
+      emit('gs.pick', { name: it.name, code: it.code });
       if (opts.onSubmit) opts.onSubmit(it.code, it.name);
     }
     function draw() {
@@ -605,6 +622,15 @@ window.FF = window.FF || {};
     return {
       el: el,
       used: used,
+      // A plain copy of the board for the Content Studio (FF.Automation.state).
+      peek: function () {
+        return {
+          kind: 'choice', open: open && !locked, done: locked,
+          choices: items.map(function (it) { return it.name; }),
+          answer: items.map(function (it) { return it.code; }).indexOf(round.code),
+          gone: items.map(function (it) { return it.gone; })
+        };
+      },
       canHint: function (kind) {
         if (locked || !open) return false;
         if (kind === 'remove') return !used.remove && spare().length > 1;
@@ -845,6 +871,21 @@ window.FF = window.FF || {};
     scorers.forEach(function (e) { stats[e.id] = { right: 0, played: 0, fastest: null, streak: 0, best: 0 }; });
     var missed = [];
     var totals = { right: 0, played: 0 };
+    // Read-only view for the Content Studio (does nothing without it).
+    var studio = { phase: 'spin', info: null, board: null, entity: null };
+    if (FF.Automation) FF.Automation.provide('geoSpin', function () {
+      var info = studio.info || {};
+      var timer = api.shell.getTimer ? api.shell.getTimer() : null;
+      var who = studio.entity || scorers[0];
+      var st = stats[who.id] || {};
+      return {
+        phase: studio.phase, online: false, k: round, total: rounds, mode: cfg.mode, level: cfg.level,
+        seconds: info.seconds || R.secondsFor(cfg.level), timeLeft: studio.phase === 'open' && timer ? timer.getRemaining() : null,
+        code: info.code || null, name: info.name || null, continent: info.continent || null,
+        score: api.scoring.get(who.id) || 0, streak: st.streak || 0, right: st.right || 0, played: st.played || 0,
+        board: studio.board ? studio.board.peek() : null
+      };
+    });
 
     // Side panel: score, streak (and everyone's scores in pass and play).
     var scoreBox = FF.ui.div('gs-card gs-score');
@@ -915,9 +956,11 @@ window.FF = window.FF || {};
       var board = choice ? choiceBoard(api, info, { onSubmit: function (code) { answer(code, false); } })
         : letterBoard(api, info, { onSubmit: function (text) { answer(text, false); }, onChange: syncHints });
       f.panel.appendChild(board.el);
+      studio.phase = 'spin'; studio.info = info; studio.board = board; studio.entity = entity;
+      emit('gs.spin', { k: k, total: rounds, code: info.code, name: info.name, continent: info.continent, mode: cfg.mode, level: cfg.level, seconds: info.seconds });
       var hints = FF.ui.div('gs-hints');
       function hintBtn(kind, icon, label, short) {
-        var b = FF.ui.el('button', { type: 'button', class: 'gs-hint' });
+        var b = FF.ui.el('button', { type: 'button', class: 'gs-hint', 'data-hint': kind });
         b.appendChild(glyph(icon));
         b.appendChild(FF.ui.span('gs-hint__label', label));
         b.appendChild(FF.ui.span('gs-hint__short', short));
@@ -926,6 +969,7 @@ window.FF = window.FF || {};
         b.addEventListener('click', function () {
           if (!board.hint(kind, hintRand)) return;
           api.audio.play('select');
+          emit('gs.hint', { kind: kind, k: k });
           if (kind === 'continent') { cont.textContent = t('gsContinentIs', 'Continent: {c}', { c: info.continent }); cont.classList.add('is-on'); }
           syncHints();
         });
@@ -952,6 +996,8 @@ window.FF = window.FF || {};
         started = Date.now();
         board.open();
         syncHints();
+        studio.phase = 'open';
+        emit('gs.open', { k: k, seconds: info.seconds });
         api.shell.setOnTick(function (rem) { ring.set(rem, info.seconds); });
         api.shell.setTimer(info.seconds, function () { answer('', true); });
         ring.set(info.seconds, info.seconds);
@@ -988,6 +1034,12 @@ window.FF = window.FF || {};
         }
         board.finish(res.ok);
         syncHints();
+        studio.phase = 'reveal';
+        emit('gs.answer', {
+          k: k, ok: !!res.ok, timeout: !!timeout, text: choice ? (R.countryOf(text) || { name: text || '' }).name : (text || ''),
+          code: info.code, name: info.name, points: pts.total, score: api.scoring.get(entity.id) || 0, streak: st.streak, ms: ms,
+          last: round + 1 >= rounds
+        });
         globe.show(info.code, res.ok ? 'good' : 'gold');
         drawScores(entity.id, { id: entity.id, from: before, to: api.scoring.get(entity.id) || 0 });
         api.shell.updateScores(entity.id);
@@ -1020,6 +1072,11 @@ window.FF = window.FF || {};
         best = Math.max(best, stats[id].best);
         if (stats[id].fastest != null && (fastest == null || stats[id].fastest < fastest)) fastest = stats[id].fastest / 1000;
       });
+      studio.phase = 'over';
+      emit('gs.summary', {
+        score: api.scoring.get(scorers[0].id) || 0, right: totals.right, played: totals.played, best: best, fastest: fastest,
+        missed: missed.map(function (c) { return (R.countryOf(c) || { name: c }).name; }), mode: cfg.mode, level: cfg.level
+      });
       api.end({
         results: (res && res.results) || [], winnerId: res ? res.winnerId : null,
         bestStreak: best, fastest: fastest, quizCorrect: totals.right, quizAnswered: totals.played,
@@ -1050,6 +1107,22 @@ window.FF = window.FF || {};
     var boardBox = FF.ui.div('gs-card gs-leader');
     f.side.appendChild(boardBox);
     var ticker = setInterval(tick, 200);
+    // Read-only view for the Content Studio (does nothing without it).
+    if (FF.Automation) FF.Automation.provide('geoSpin', function () {
+      var v = client.view();
+      var gs = v.gs;
+      if (!gs || (expected() && gs.matchId !== expected())) return { phase: 'wait', online: true };
+      var me = gs.p[v.uid] || {};
+      var phase = gs.phase === 'ended' ? 'over' : gs.phase === 'starting' ? 'wait' : gs.phase;
+      var code = gs.round ? gs.round.code : null;
+      return {
+        phase: phase, online: true, k: gs.k, total: gs.total, mode: gs.settings.mode, level: gs.settings.level,
+        seconds: R.secondsFor(gs.settings.level), timeLeft: gs.phase === 'open' ? Math.max(0, (gs.closeAt - client.serverNow()) / 1000) : null,
+        code: code, name: code ? (R.countryOf(code) || { name: code }).name : null,
+        score: me.score || 0, sent: me.inK === gs.k, seated: !!v.seated,
+        board: board && shownRound === gs.matchId + '|' + gs.k ? board.peek() : null
+      };
+    });
 
     function expected() { return room.meta && room.meta.gsMatch; }
     function who(uid) {
@@ -1163,6 +1236,7 @@ window.FF = window.FF || {};
         board.opened = true;
         board.open();
         f.root.classList.remove('is-spinning');
+        emit('gs.open', { k: gs.k, seconds: R.secondsFor(gs.settings.level) });
       }
       var me = gs.p[v.uid] || {};
       if ((gs.phase === 'open' || gs.phase === 'spin') && me.inK === gs.k && board && !board.sent) {
@@ -1195,6 +1269,7 @@ window.FF = window.FF || {};
           board.sent = true;
           sentText = shown || text;
           board.lock();
+          emit('gs.sent', { k: gs.k, text: sentText });
           api.audio.play('select');
           lock.textContent = t('bqLockedIn', 'Answer locked in. Waiting for everyone…');
           lock.classList.add('is-on');
@@ -1205,6 +1280,8 @@ window.FF = window.FF || {};
       f.panel.appendChild(lock);
       f.panel.appendChild(FF.ui.div('gs-after'));
       f.fit();
+      var rc = R.countryOf(gs.round.code) || { name: gs.round.code };
+      emit('gs.spin', { k: gs.k, total: gs.total, code: gs.round.code, name: rc.name, continent: R.continentOf(gs.round.code) || null, mode: gs.settings.mode, level: gs.settings.level, seconds: R.secondsFor(gs.settings.level) });
       var now = client.serverNow();
       var elapsed = Math.max(0, now - gs.spinAt);
       var spinMs = gs.openAt - gs.spinAt;
@@ -1224,6 +1301,11 @@ window.FF = window.FF || {};
       var me = (gs.p[v.uid] || {}).last || {};
       var mine = me.k === gs.k ? me : { ok: false, pts: 0 };
       if (board) board.finish(!!mine.ok);
+      var meRow = gs.p[v.uid] || {};
+      emit('gs.answer', {
+        k: gs.k, ok: !!mine.ok, timeout: !(mine.text || sentText), text: mine.text != null ? mine.text : (sentText || ''),
+        code: rv.code, name: rv.name, points: mine.pts || 0, score: meRow.score || 0, streak: meRow.streak || 0, last: gs.k + 1 >= gs.total
+      });
       ring.set(0, 1);
       f.root.classList.remove('is-spinning');
       f.root.classList.add('is-revealed');
@@ -1248,6 +1330,15 @@ window.FF = window.FF || {};
     function showEnd(gs, v) {
       finishedShown = true;
       var rows = (gs.result || { rows: [] }).rows || [];
+      // The table can reach a phone after the end itself: then this player's own row has the totals.
+      var mineRow = rows.filter(function (r) { return r.uid === v.uid; })[0] || null;
+      var own = gs.p[v.uid] || {};
+      emit('gs.summary', {
+        score: mineRow ? mineRow.points || 0 : own.score || 0, right: mineRow ? mineRow.right || 0 : own.right || 0, played: gs.total,
+        best: mineRow ? mineRow.best || 0 : own.best || 0, place: mineRow ? mineRow.place || null : null,
+        mode: gs.settings.mode, level: gs.settings.level,
+        standings: rows.map(function (r) { return { uid: r.uid, name: who(r.uid).name, points: r.points, right: r.right, place: r.place }; })
+      });
       finish(roomSummary(rows, gs.total, v.uid, who));
     }
 
