@@ -254,11 +254,26 @@ window.FF = window.FF || {};
       return pool[hash('daily|' + dateKey) % pool.length];
     },
 
-    // Games used in the REPEAT_DAYS days before dateKey, from dailyMeta.
-    recentDaily: function (meta, dateKey) {
+    /* How many days back a game may not come again: two weeks, or less when the pool is
+       small (2 games alternate, 1 game repeats). */
+    repeatDays: function (poolSize) {
+      return Math.max(0, Math.min(REPEAT_DAYS, (poolSize || 0) - 1));
+    },
+
+    /* Games the daily challenge may pick: on leaderboards, with the admin portal's Daily
+       switch on (FF.GameConfig DAILY_DEFAULT until it is set). None on: every active game. */
+    dailyPool: function () {
+      var all = this.games();
+      var pool = all.filter(function (g) { return !FF.GameConfig || FF.GameConfig.game(g.id).daily; });
+      return (pool.length ? pool : all).map(function (g) { return g.id; });
+    },
+
+    // Games used in the `days` days (REPEAT_DAYS by default) before dateKey, from dailyMeta.
+    recentDaily: function (meta, dateKey, days) {
       var out = [];
       var d = new Date(dateKey + 'T00:00:00Z');
-      for (var i = 1; i <= REPEAT_DAYS; i++) {
+      var n = days == null ? REPEAT_DAYS : days;
+      for (var i = 1; i <= n; i++) {
         d.setUTCDate(d.getUTCDate() - 1);
         var m = meta && meta[utcKey(d)];
         if (m && m.game) out.push(m.game);
@@ -276,13 +291,14 @@ window.FF = window.FF || {};
         if (id) FF.Storage.set('dailyGame', { day: dateKey, game: id });
         return id;
       }
+      var pool = self.dailyPool();
       if (!FF.Cloud || !FF.Cloud.shared || !FF.Cloud.shared()) {
-        return Promise.resolve(self.pickDaily(dateKey, self.games().map(function (g) { return g.id; }), []));
+        return Promise.resolve(self.pickDaily(dateKey, pool, []));
       }
       return FF.Cloud.publicGet('dailyMeta').catch(function () { return null; }).then(function (meta) {
         var saved = meta && meta[dateKey] && meta[dateKey].game;
         if (saved) return keep(saved);
-        var pick = self.pickDaily(dateKey, self.games().map(function (g) { return g.id; }), self.recentDaily(meta, dateKey));
+        var pick = self.pickDaily(dateKey, pool, self.recentDaily(meta, dateKey, self.repeatDays(pool.length)));
         if (!pick || !FF.Cloud.available()) return pick;
         return FF.Cloud.transaction('dailyMeta/' + dateKey, function (cur) {
           if (cur && cur.game) return undefined;   // someone saved it first: use theirs

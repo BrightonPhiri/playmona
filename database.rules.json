@@ -37,6 +37,9 @@
           "ranked": {
             ".validate": "newData.isBoolean()"
           },
+          "daily": {
+            ".validate": "newData.isBoolean()"
+          },
           "$other": {
             ".validate": false
           }

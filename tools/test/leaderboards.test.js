@@ -143,6 +143,42 @@ test('daily: a date always picks the same game, and avoids the last two weeks', 
   assertEqual(LB.pickDaily('2026-11-03', ['only'], ['only']), 'only', 'with one game it still picks it');
 });
 
+test('daily: the pool is the Studio games until the admin Daily switch changes it', function () {
+  const FF = boot();
+  ['letterRush', 'geoSpin', 'guessIt', 'quickTap'].forEach(function (id) { FF.Games.register({ id: id, name: id, category: 'quiz', players: [1, 8], modes: ['solo'] }); });
+  FF.GameConfig._set({ games: {}, site: {} });
+  assertEqual(FF.Leaderboards.dailyPool().slice().sort(), ['geoSpin', 'letterRush']);
+  FF.GameConfig._set({ games: { letterRush: { daily: false }, guessIt: { daily: true } }, site: {} });
+  assertEqual(FF.Leaderboards.dailyPool().slice().sort(), ['geoSpin', 'guessIt'], 'admin switches');
+  FF.GameConfig._set({ games: { letterRush: { daily: false }, geoSpin: { ranked: false } }, site: {} });
+  assertEqual(FF.Leaderboards.dailyPool().slice().sort(), ['guessIt', 'letterRush', 'quickTap'], 'nothing on: every active game');
+});
+
+test('daily: a small pool shrinks the repeat window, so two games alternate', function () {
+  const LB = boot().Leaderboards;
+  assertEqual([LB.repeatDays(1), LB.repeatDays(2), LB.repeatDays(15), LB.repeatDays(40)], [0, 1, 14, 14]);
+  const ids = ['letterRush', 'geoSpin'];
+  const meta = {};
+  const d = new Date('2026-12-12T00:00:00Z');
+  let prev = null;
+  for (let i = 0; i < 12; i++) {
+    const key = d.toISOString().slice(0, 10);
+    meta[key] = { game: LB.pickDaily(key, ids, LB.recentDaily(meta, key, LB.repeatDays(ids.length))) };
+    assert(meta[key].game !== prev, key + ' repeats ' + prev);
+    prev = meta[key].game;
+    d.setUTCDate(d.getUTCDate() + 1);
+  }
+});
+
+test('daily: the server\'s default pool matches the app\'s (DAILY_DEFAULT)', function () {
+  const FF = boot();
+  const php = fs.readFileSync(path.join(ROOT, 'api/lib/Leaderboards.php'), 'utf8');
+  const m = php.match(/DAILY_DEFAULT = \[([^\]]*)\]/);
+  assert(m, 'DAILY_DEFAULT in Leaderboards.php');
+  const server = m[1].split(',').map(function (s) { return s.trim().replace(/'/g, ''); }).filter(Boolean).sort();
+  assertEqual(server, FF.GameConfig.DAILY_DEFAULT.slice().sort());
+});
+
 test('daily: the server picks exactly like the app (same hash, same order)', function () {
   let php = null;
   try { php = execFileSync('php', ['-v'], { stdio: ['ignore', 'pipe', 'ignore'] }) && 'php'; } catch (e) { php = null; }

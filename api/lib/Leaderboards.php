@@ -29,6 +29,12 @@ class Leaderboards
         'bottleRecall',
         'wordScramble', 'stacoend', 'wordChain', 'miniCrossword',
     ];
+    /**
+     * Games the daily challenge may pick until the admin portal's Daily switch says otherwise
+     * (config/games/<id>/daily): the ones the Content Studio makes videos of.
+     * Must match DAILY_DEFAULT in js/gameConfig.js (a test compares them).
+     */
+    public const DAILY_DEFAULT = ['letterRush', 'geoSpin'];
     public const REPEAT_DAYS = 14;
     public const FEATURED = 10;
 
@@ -42,6 +48,24 @@ class Leaderboards
             $c = is_array($games[$id] ?? null) ? $games[$id] : [];
             return ($c['enabled'] ?? true) !== false && ($c['ranked'] ?? true) !== false;
         }));
+    }
+
+    /** Games the daily challenge may pick: active, with the Daily switch on. None on: every active game. */
+    public function dailyGames(?array $config = null): array
+    {
+        $games = is_array($config) ? $config : (array) ($this->rtdb->get('config/games') ?? []);
+        $active = $this->activeGames($games);
+        $pool = array_values(array_filter($active, function ($id) use ($games) {
+            $c = is_array($games[$id] ?? null) ? $games[$id] : [];
+            return is_bool($c['daily'] ?? null) ? $c['daily'] : in_array($id, self::DAILY_DEFAULT, true);
+        }));
+        return $pool ?: $active;
+    }
+
+    /** Days back a game may not come again: two weeks, or fewer for a small pool (FF.Leaderboards.repeatDays). */
+    public static function repeatDays(int $poolSize): int
+    {
+        return max(0, min(self::REPEAT_DAYS, $poolSize - 1));
     }
 
     /** The same pick as FF.Leaderboards.pickDaily: FNV-1a of "daily|<day>" over the sorted games not used lately. */
@@ -65,28 +89,37 @@ class Leaderboards
         return $h;
     }
 
-    /** Games used in the REPEAT_DAYS days before $day. */
-    public static function recent(array $meta, string $day): array
+    /** Games used in the $days days (REPEAT_DAYS by default) before $day. */
+    public static function recent(array $meta, string $day, ?int $days = null): array
     {
         $out = [];
         $t = strtotime($day . ' 00:00:00 UTC');
-        for ($i = 1; $i <= self::REPEAT_DAYS; $i++) {
+        for ($i = 1; $i <= ($days ?? self::REPEAT_DAYS); $i++) {
             $d = gmdate('Y-m-d', $t - $i * 86400);
             if (!empty($meta[$d]['game'])) $out[] = (string) $meta[$d]['game'];
         }
         return $out;
     }
 
-    /** Picks today's and tomorrow's game when they are missing. Returns [day => game] for what it wrote. */
+    /**
+     * Picks today's and tomorrow's game when they are missing. Tomorrow's is picked again when
+     * its game has left the daily pool (nobody has played it yet; an admin's pick is kept).
+     * Returns [day => game] for what it wrote.
+     */
     public function scheduleDaily(int $nowMs): array
     {
         $meta = (array) ($this->rtdb->get('dailyMeta') ?? []);
-        $ids = $this->activeGames();
+        $ids = $this->dailyGames();
         $wrote = [];
         foreach ([0, 1] as $ahead) {
             $day = gmdate('Y-m-d', intdiv($nowMs, 1000) + $ahead * 86400);
-            if (!empty($meta[$day]['game'])) continue;
-            $game = self::pickDaily($day, $ids, self::recent($meta, $day));
+            $saved = is_array($meta[$day] ?? null) ? $meta[$day] : [];
+            if (!empty($saved['game'])) {
+                $outside = $ahead === 1 && ($saved['by'] ?? '') !== 'admin' && !in_array($saved['game'], $ids, true);
+                if (!$outside) continue;
+                unset($meta[$day]);
+            }
+            $game = self::pickDaily($day, $ids, self::recent($meta, $day, self::repeatDays(count($ids))));
             if ($game === null) continue;
             $this->rtdb->set('dailyMeta/' . $day, ['game' => $game, 'by' => 'server', 't' => $nowMs]);
             $meta[$day] = ['game' => $game];
