@@ -275,3 +275,100 @@ test('stacoend: players see it as Word Hooks; the id stays stacoend', function (
   assertEqual(def.name, 'Word Hooks');
   assert(/^Word Hooks: /.test(def.description), 'description opens with the name');
 });
+
+/* ---- Content Studio hooks (inert for players) ---- */
+
+test('stacoend hooks: roundInfo says the challenge as players read it', function () {
+  const S = load().Stacoend;
+  assertEqual(S.roundInfo(BR, 0, 3, 60, false), { n: 0, total: 3, kind: 'start', a: 'br', b: null, text: 'Words that start with BR', seconds: 60, online: false });
+  assertEqual(S.roundInfo(B_T, 2, 3, 45, true).text, 'Words that start with B and end with T');
+});
+
+const HOOK_GAME = ['js/core.js', 'js/storage.js', 'js/i18n.js', 'js/icons.js', 'js/ui-kit.js', 'js/gameUI.js', 'js/registry.js',
+  'js/data/words.js', 'js/data/wordlist.js', 'js/words.js', 'js/data/lexicon.js', 'js/games/stacoend.js'];
+
+function findEl(node, pred) {
+  if (!node) return null;
+  if (pred(node)) return node;
+  for (const c of node.children || []) { const hit = findEl(c, pred); if (hit) return hit; }
+  return null;
+}
+
+/* One daily run (standard rules, no setup screen) through the stub DOM. */
+function playHooked(studioOn) {
+  const FF = loadFF(HOOK_GAME);
+  const sb = FF.__sandbox;
+  if (studioOn) sb.__pmStudio = { events: [] };
+  FF.Words.ready = function () { return true; };
+  FF.Nav = FF.Nav || {};
+  FF.Nav.focusFirst = function () {};
+  const def = FF.Games.get('stacoend');
+  const root = sb.document.createElement('div');
+  sb.document.body.appendChild(root);
+  let timerDone = null;
+  let tick = null;
+  const added = [];
+  const api = {
+    def: def,
+    config: { daily: true, scorers: [{ id: 'me', name: 'Me' }], players: [{ id: 'me', name: 'Me' }], mode: 'solo' },
+    shell: {
+      root: root, el: sb.document.createElement('div'),
+      hideTimer: function () {}, setTitle: function () {}, updateScores: function () {},
+      setTimer: function (s, cb) { timerDone = cb; }, setOnTick: function (fn) { tick = fn; }
+    },
+    scoring: { add: function (id, pts) { added.push(pts); } },
+    audio: { play: function () {} },
+    end: function () {}
+  };
+  FF.Random.seed('hooks');
+  try { def.start(api); } finally { FF.Random.unseed(); }
+  const input = () => findEl(root, (n) => n.id === 'sc-input' || (n.getAttribute && n.getAttribute('id') === 'sc-input'));
+  const form = () => findEl(root, (n) => n.tagName === 'FORM');
+  function type(word) {
+    const el = input();
+    for (let i = 1; i <= word.length; i++) { el.value = word.slice(0, i); el.dispatch('input'); }
+    form().dispatch('submit', { preventDefault: function () {} });
+  }
+  return { FF, sb, root, type, added, endRound: () => timerDone(), tick: (s) => tick && tick(s) };
+}
+
+test('stacoend hooks: without the studio nothing is recorded and no state is given', async function () {
+  const g = playHooked(false);
+  await new Promise((res) => setTimeout(res, 2600));
+  assertEqual(g.FF.Automation.state(), null);
+  assertEqual(g.sb.__pmStudio, undefined);
+});
+
+test('stacoend hooks: a round reports its challenge, typing, words and end, and plays the same', async function () {
+  const runs = [false, true].map(playHooked);
+  const on = runs[1];
+  const ev = () => on.sb.__pmStudio.events.map((e) => e.type);
+  assertEqual(ev()[0], 'sc.round');
+  assertEqual(on.FF.Automation.state().phase, 'countin');
+  await new Promise((res) => setTimeout(res, 2600));     // the 3-2-1 count-in
+  const s = on.FF.Automation.state();
+  assertEqual(s.phase, 'play');
+  assertEqual([s.n, s.total, s.game], [0, 3, 'stacoend']);
+  const ch = { kind: s.challenge.kind, a: s.challenge.a, b: s.challenge.b || undefined };
+  const good = on.FF.Stacoend.answers(ch, 5, 1)[0];
+  for (const r of runs) { r.tick(42); r.type(good); r.type(good); r.type('zzqx'); }
+  const st = on.FF.Automation.state();
+  assertEqual(st.found, [good]);
+  assertEqual(st.timeLeft, 42);
+  assertEqual(st.typed, '');
+  const all = on.sb.__pmStudio.events;
+  const acc = all.find((e) => e.type === 'sc.accept');
+  assertEqual([acc.data.word, acc.data.n, acc.data.words], [good, 0, 1]);
+  assertEqual(acc.data.score, acc.data.points);
+  assertEqual(all.filter((e) => e.type === 'sc.reject').map((e) => e.data.reason), ['dupe', 'pattern']);
+  assertEqual(all.filter((e) => e.type === 'sc.typing').length, 3, 'once a word, on its first letter');
+  assertEqual(all.find((e) => e.type === 'sc.open').data, { n: 0, seconds: 60 });
+  for (const r of runs) r.endRound();
+  const end = all.find((e) => e.type === 'sc.roundEnd');
+  assertEqual([end.data.n, end.data.out, end.data.words, end.data.list], [0, true, 1, [good]]);
+  assertEqual(on.FF.Automation.state().phase, 'summary');
+  const sum = all.find((e) => e.type === 'sc.summary');
+  assertEqual([sum.data.n, sum.data.last], [0, false]);
+  assert(Array.isArray(sum.data.could), 'the shown ideas');
+  assertEqual(runs[1].added, runs[0].added, 'same points with the studio on');
+});

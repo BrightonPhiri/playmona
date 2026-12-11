@@ -31,6 +31,10 @@ window.FF = window.FF || {};
     return String(fallback).replace(/\{(\w+)\}/g, function (m, k) { return vars && vars[k] != null ? vars[k] : m; });
   }
 
+  // The Content Studio's event log and state view (core.js FF.Automation): does nothing for players.
+  function emit(type, data) { if (FF.Automation) FF.Automation.emit(type, data); }
+  function provide(getState) { if (FF.Automation) FF.Automation.provide('stacoend', getState); }
+
   /* ================= rules (pure, tested) ================= */
 
   var MODES = ['start', 'contain', 'end', 'mixed'];
@@ -318,6 +322,11 @@ window.FF = window.FF || {};
     return up(ch.a) + '…' + up(ch.b);
   }
 
+  /* What the Content Studio is told when a round's challenge goes up (sc.round). */
+  function roundInfo(ch, n, total, seconds, online) {
+    return { n: n, total: total, kind: ch.kind, a: ch.a, b: ch.b || null, text: sentence(ch), seconds: seconds, online: !!online };
+  }
+
   function summary(s) {
     s = sanitize(s);
     return [
@@ -450,6 +459,11 @@ window.FF = window.FF || {};
     var ended = false;
     var timers = [];
     var totalSecs = o.timer > 0 ? o.timer : (o.roomSeconds || 60);
+    var n = o.n || 0;
+    var phase = 'countin';
+    var timeLeft = null;
+    var lastTyped = '';
+    var reported = false;
 
     var stage = FF.GameUI.stage({ center: true, className: 'sc' });
     if (o.live) stage.appendChild(o.live);
@@ -510,9 +524,20 @@ window.FF = window.FF || {};
     root.appendChild(stage);
 
     setOpen(false);
+    emit('sc.round', roundInfo(ch, n, o.total || 1, totalSecs, o.online));
+    provide(function () {
+      return {
+        phase: phase, online: !!o.online, n: n, total: o.total || 1,
+        challenge: { kind: ch.kind, a: ch.a, b: ch.b || null, text: sentence(ch) },
+        typed: normalize(input.value), found: words.slice(), score: stats().points,
+        timeLeft: timeLeft, seconds: totalSecs
+      };
+    });
 
     form.addEventListener('submit', function (e) { e.preventDefault(); add(); });
     input.addEventListener('input', function () {
+      if (!lastTyped && input.value) emit('sc.typing', { n: n });
+      lastTyped = input.value || '';
       var w = normalize(input.value);
       form.classList.toggle('is-fit', !!w && /^[a-z]+$/.test(w) && fits(w, ch));
       form.classList.remove('is-bad');
@@ -552,6 +577,7 @@ window.FF = window.FF || {};
       listCount.textContent = s.words ? t('scNWordsPts', '{n} words · {p} points', { n: s.words, p: FF.util.formatNumber(s.points) }) : t('scNoneYet', 'Your words will show here');
     }
     function onTick(remaining) {
+      timeLeft = remaining;
       var f = Math.max(0, Math.min(1, remaining / totalSecs));
       fill.style.transform = 'scaleX(' + f + ')';
       bar.classList.toggle('is-low', remaining <= 10);
@@ -563,11 +589,13 @@ window.FF = window.FF || {};
       var res = check(raw, ch, found);
       if (res.reason === 'empty') { feedback('info', t('scTypeFirst', 'Type a word first.')); focus(); return; }
       input.value = '';
+      lastTyped = '';
       form.classList.remove('is-fit');
       if (!res.ok) {
         var reason = res.reason;
         if (reason !== 'dupe' && tried[res.word]) reason = 'tried';
         else if (reason !== 'dupe') { tried[res.word] = true; rejected++; }
+        emit('sc.reject', { n: n, word: res.word, reason: reason });
         feedback('bad', (res.word ? up(res.word) + ': ' : '') + reasonText(reason, ch, res.word));
         api.audio.play('wrong');
         buzz([20, 40, 20]);
@@ -586,6 +614,8 @@ window.FF = window.FF || {};
       buzz(12);
       list.insertBefore(wordChip(res.word, p.points, { fresh: !calm, long: p.long, rare: p.rare }), list.firstChild);
       refresh();
+      var now = stats();
+      emit('sc.accept', { n: n, word: res.word, points: p.points, long: !!p.long, rare: !!p.rare, score: now.points, words: now.words });
       bump(scoreStat.el);
       if (o.onWord) o.onWord(stats());
       focus();
@@ -598,6 +628,8 @@ window.FF = window.FF || {};
     function begin() {
       if (!alive()) return;
       setOpen(true);
+      phase = 'play';
+      emit('sc.open', { n: n, seconds: totalSecs });
       stage.classList.add('is-open');
       feedback('info', t('scGo', 'Go! {s}', { s: sentence(ch) }));
       if (o.timer > 0) {
@@ -626,6 +658,11 @@ window.FF = window.FF || {};
       var s = stats();
       s.list = words.slice();
       s.out = !!outOfTime;
+      if (!reported) {
+        reported = true;
+        phase = o.online ? 'wait' : 'done';
+        emit('sc.roundEnd', { n: n, out: s.out, points: s.points, words: s.words, accuracy: s.accuracy, longest: s.longest || null, list: s.list.slice() });
+      }
       return s;
     }
 
@@ -689,6 +726,14 @@ window.FF = window.FF || {};
       stage.appendChild(miss);
       stage.appendChild(FF.GameUI.note(t('scTapMeaning', 'Tap any word to see what it means.')));
     }
+    emit('sc.summary', { n: o.n || 0, last: !!o.last, could: could.slice() });
+    provide(function () {
+      return {
+        phase: 'summary', online: false, n: o.n || 0, total: o.total || 1,
+        challenge: { kind: ch.kind, a: ch.a, b: ch.b || null, text: sentence(ch) },
+        typed: '', found: st.list.slice(), score: st.points, timeLeft: 0, seconds: 0
+      };
+    });
     stage.appendChild(FF.GameUI.action(o.nextLabel || t('next', 'Next'), function () {
       api.audio.play('select');
       o.onNext();
@@ -836,14 +881,14 @@ window.FF = window.FF || {};
         var rt = t('scRoundOf', 'Round {n} of {total}', { n: n + 1, total: plan.length });
         var h = playRound(api, {
           ch: plan[n], turnEntity: multi ? who : null, roundText: rt,
-          timer: cfg.seconds, countIn: true,
+          timer: cfg.seconds, countIn: true, n: n, total: plan.length,
           onDone: function (st) {
             rounds.push(st);
             api.scoring.add(who.id, st.points, { correct: st.words > 0 });
             api.shell.updateScores(who.id);
             var last = n + 1 >= plan.length;
             roundSummary(api, {
-              ch: plan[n], st: st, turnEntity: multi ? who : null, roundText: rt,
+              ch: plan[n], st: st, turnEntity: multi ? who : null, roundText: rt, n: n, total: plan.length, last: last,
               nextLabel: !last ? t('scNextRound', 'Next round') : multi && p + 1 < list.length ? t('bkNextPlayer', 'Next player') : t('seeResults', 'See results'),
               onNext: function () { round(n + 1); }
             });
@@ -903,6 +948,7 @@ window.FF = window.FF || {};
   }
 
   function results(api, cfg, plan, runs) {
+    provide(null);
     var ranked = rankRuns(runs);
     var top = ranked[0];
     var tie = ranked.length > 1 && ranked[1].place === 1;
@@ -945,7 +991,7 @@ window.FF = window.FF || {};
         // every phone, even one that rejoined, gets the same challenge.
         var ch = challenge(kindFor(cfg, n), cfg.level, rand);
         var h = playRound(api, {
-          ch: ch, live: ctx.live, roundText: ctx.roundText, timer: 0, roomSeconds: cfg.seconds, countIn: false,
+          ch: ch, live: ctx.live, roundText: ctx.roundText, timer: 0, roomSeconds: cfg.seconds, countIn: false, n: n, total: ROOM_ROUNDS, online: true,
           onDone: function (st) { ctx.done(roomResult(st)); }
         });
         return {
@@ -982,7 +1028,7 @@ window.FF = window.FF || {};
     fits: fits, normalize: normalize, check: check, wordPoints: wordPoints, tally: tally, gameTotals: gameTotals,
     challenge: challenge, kindFor: kindFor, deal: deal, answers: answers, playable: playable,
     sentence: sentence, shortText: shortText, kindLabel: kindLabel, summary: summary, fields: fields, reasonText: reasonText,
-    roomSeconds: roomSeconds, ROOM: ROOM, endSummary: endSummary
+    roomSeconds: roomSeconds, ROOM: ROOM, endSummary: endSummary, roundInfo: roundInfo
   };
 
   FF.registerGame({
