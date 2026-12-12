@@ -324,7 +324,7 @@ window.FF = window.FF || {};
 
     /* ================= Games ================= */
     games: function (main) {
-      main.appendChild(head('Games', 'Switch games on or off, choose what guests can play, and set badges. Players get changes the next time they open PlayMona.'));
+      main.appendChild(head('Games', 'Switch games on or off, choose what guests can play, which games the daily challenge picks from, and set badges. Players get changes the next time they open PlayMona.'));
       var tools = el('div', { class: 'admin-tools' });
       var search = el('input', { class: 'input', type: 'search', placeholder: 'Find a game', 'aria-label': 'Find a game' });
       tools.appendChild(search);
@@ -342,7 +342,7 @@ window.FF = window.FF || {};
         FF.ui.clear(box);
 
         var tbl = el('table', { class: 'admin-table admin-games' });
-        tbl.appendChild(el('thead', {}, [el('tr', {}, ['Game', 'Plays (7 days)', 'On', 'Guests', 'Leaderboards', 'Access', 'Free plays', 'Badge'].map(function (h) { return el('th', { scope: 'col' }, h); }))]));
+        tbl.appendChild(el('thead', {}, [el('tr', {}, ['Game', 'Plays (7 days)', 'On', 'Guests', 'Leaderboards', 'Daily', 'Access', 'Free plays', 'Badge'].map(function (h) { return el('th', { scope: 'col' }, h); }))]));
         var tbody = el('tbody');
         var rows = [];
 
@@ -378,6 +378,10 @@ window.FF = window.FF || {};
           tr.appendChild(el('td', {}, FF.Leaderboards && FF.Leaderboards.eligible(g)
             ? [miniSwitch(g.name + ' on the daily challenge and leaderboards', cfg.ranked !== false, function (on) { save({ ranked: on }); })]
             : [el('span', { class: 'admin-game__cat', title: 'Party and creative games are not on leaderboards' }, '—')]));
+          // The daily challenge picks only from these: switch a game on once the Content Studio makes its videos.
+          tr.appendChild(el('td', {}, FF.Leaderboards && FF.Leaderboards.eligible(g)
+            ? [miniSwitch(g.name + ' in the daily challenge', cfg.daily, function (on) { save({ daily: on }); })]
+            : [el('span', { class: 'admin-game__cat', title: 'Party and creative games are not in the daily challenge' }, '—')]));
           var free = el('input', { class: 'input admin-num', type: 'number', min: 0, max: 100, value: cfg.freePlays, 'aria-label': 'Free plays a day for ' + g.name });
           free.disabled = cfg.tier !== 'limited';
           free.addEventListener('change', function () { save({ freePlays: Math.max(0, Math.min(100, parseInt(free.value, 10) || 0)) }); });

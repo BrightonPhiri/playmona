@@ -470,6 +470,7 @@ window.FF = window.FF || {};
         round: overrides.round || null,
         tournament: !!overrides.tournament,
         daily: overrides.daily || null,       // the daily challenge's date (FF.Daily)
+        dailyPast: !!(overrides.daily && overrides.dailyPast),   // a past day played again: never on a board
         // A friend's challenge being played: { id, seed }. A celebration's run shows up here too
         // (marked celebration: true), so games skip their setup screens and play the standard deal.
         challenge: overrides.challenge || (overrides.celebration
@@ -1178,6 +1179,16 @@ window.FF = window.FF || {};
 
       if (typeof FF.App !== 'undefined' && FF.App.onGameEnded) FF.App.onGameEnded(results);
 
+      if (cur.config.dailyPast && FF.Daily) {
+        // A past day again: the score stays on this phone; the end screen says where it would have placed.
+        if (FF.Random.unseed) FF.Random.unseed();
+        const mineP = this._myResult(results.results);
+        const score = mineP ? mineP.points : 0;
+        results.places = Promise.resolve([]);
+        results.pastDaily = { day: cur.config.daily, score: score, outcome: FF.Daily.finishPast(cur.config.daily, cur.def.id, score) };
+        this.showResults(results);
+        return;
+      }
       if (cur.config.daily && FF.Daily) {
         if (FF.Random.unseed) FF.Random.unseed();
         const mineD = this._myResult(results.results);
@@ -1253,6 +1264,15 @@ window.FF = window.FF || {};
         list.push({ id: 'backToRoom', label: t('backToRoom', 'Back to the room'), icon: 'users', onClick: function () { FF.GameFlow.close('online'); } });
         return list;
       }
+      if (kind === 'pastDaily') {
+        return [{ id: 'playAgain', label: t('playAgain', 'Play again'), icon: 'restart', primary: true, onClick: function () {
+          FF.Audio.play('roundStart');
+          FF.Daily.startPast(ctx.pastDay, gameId());
+        } }, { id: 'dailyChallenges', label: t('dailyChallenges', 'Daily challenges'), icon: 'calendar', onClick: function () {
+          FF.GameFlow.close('home');
+          FF.Daily.openPicker();
+        } }, home];
+      }
       if (kind === 'daily') {
         return [{ id: 'dailyBoard', label: t('dailyLeaderboard', 'Daily leaderboard'), icon: 'trophy', primary: true, onClick: function () {
           FF.GameFlow.close('leaderboard', { tab: 'daily', highlight: true });
@@ -1297,11 +1317,22 @@ window.FF = window.FF || {};
       const cur = this.current;
       const def = (cur && cur.def) || {};
       const inRoom = !!(results.room && FF.Room && FF.Room.current());
-      const kind = inRoom ? 'room' : results.daily ? 'daily' : results.celebration ? 'celebration' : results.challenge ? 'challenge' : 'normal';
+      const kind = inRoom ? 'room' : results.pastDaily ? 'pastDaily' : results.daily ? 'daily' : results.celebration ? 'celebration' : results.challenge ? 'challenge' : 'normal';
       const isHost = inRoom && !!FF.Room.current().isHost;
 
       let note = null;
       if (kind === 'daily') note = t('dailyResultHint', 'That was today’s daily challenge. A new game comes tomorrow.');
+      else if (kind === 'pastDaily') {
+        // "Your score is 136." now; "You would have been number 12…" once that day's board is read.
+        const past = results.pastDaily;
+        note = FF.ui.span('end-past', FF.Daily.pastLine(past.score, null));
+        Promise.resolve(past.outcome).then(function (o) {
+          if (!o) return;
+          let line = FF.Daily.pastLine(past.score, o.rank);
+          if (!o.rank && FF.Auth && FF.Auth.isGuest && FF.Auth.isGuest()) line += ' ' + t('dailyPastSignUp', 'Sign up free to see where you’d have placed.');
+          note.textContent = line;
+        }).catch(function () {});
+      }
       else if (kind === 'celebration') note = FF.CelebrateLibraryRun.status(results.celebration);
       else if (kind === 'room' && !isHost) note = t('waitingHostAgain', 'Waiting for the host to start another round…');
 
@@ -1311,6 +1342,7 @@ window.FF = window.FF || {};
         isHost: isHost,
         challengeId: results.challenge,
         celebration: results.celebration,
+        pastDay: results.pastDaily ? results.pastDaily.day : null,
         results: results
       });
 
@@ -1519,7 +1551,8 @@ window.FF = window.FF || {};
         if (!leaving.ended && FF.Daily) {
           leaving.ended = true;
           const mineQ = this._myResult(FF.Scoring.results().results);
-          FF.Daily.finish(leaving.config.daily, leaving.def.id, mineQ ? mineQ.points : 0);
+          if (leaving.config.dailyPast) FF.Daily.finishPast(leaving.config.daily, leaving.def.id, mineQ ? mineQ.points : 0);
+          else FF.Daily.finish(leaving.config.daily, leaving.def.id, mineQ ? mineQ.points : 0);
         }
       }
       if (leaving && leaving.config && leaving.config.challengeSeed) {

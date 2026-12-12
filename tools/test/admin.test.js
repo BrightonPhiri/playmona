@@ -250,3 +250,23 @@ test('admin: the overview lists watch views', function () {
   assert(/var COUNTERS = \[[^\]]*'watchers'/.test(pages), 'counted');
   assert(/Watch views/.test(pages), 'shown');
 });
+
+/* ---------- The daily challenge's pool ---------- */
+test('game config: the Daily switch defaults to the Studio games and is saved by the admin portal', function () {
+  const FF = loadFF(FILES.concat(['js/admin/data.js']));
+  FF.Storage.init();
+  assertEqual(FF.GameConfig.game('letterRush').daily, true);
+  assertEqual(FF.GameConfig.game('familyQuiz').daily, false);
+  FF.GameConfig._set({ games: { familyQuiz: { daily: true }, letterRush: { daily: false } }, site: {} });
+  assertEqual([FF.GameConfig.game('familyQuiz').daily, FF.GameConfig.game('letterRush').daily], [true, false]);
+  const writes = [];
+  FF.AdminData.set = function (p, v) { writes.push([p, v]); return Promise.resolve(); };
+  FF.AdminData.saveGame('familyQuiz', { enabled: true, daily: true });
+  FF.AdminData.saveGame('letterRush', { enabled: true, daily: false });
+  FF.AdminData.saveGame('mapChallenge', { enabled: true });
+  assertEqual(writes, [
+    ['config/games/familyQuiz', { enabled: true, daily: true }],
+    ['config/games/letterRush', { enabled: true, daily: false }],
+    ['config/games/mapChallenge', { enabled: true }]
+  ]);
+});

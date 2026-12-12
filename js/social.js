@@ -91,6 +91,14 @@ window.FF = window.FF || {};
     if (FF.Stats && FF.Stats.recordExtra) FF.Stats.recordExtra({ xp: n, category: 'quiz', quizCorrect: correct, quizAnswered: total });
   }
 
+  /* A green "Played" label with a tick. */
+  function playedPill(text) {
+    var p = FF.ui.span('played-pill');
+    p.appendChild(icon('check-circle'));
+    p.appendChild(FF.ui.span('', text));
+    return p;
+  }
+
   /* =======================================================
      Daily challenge
      ======================================================= */
@@ -107,13 +115,210 @@ window.FF = window.FF || {};
     played: function () { var d = this.today(); return !!(d && (d.done || d.started)); },
 
     // Days in a row with a finished challenge, ending today (or yesterday).
+    // A day caught up on later (late) never counts.
     streak: function () {
       var log = this.log();
+      var onTime = function (k) { var e = log[k]; return !!(e && !e.late); };
       var d = new Date();
-      if (!log[utcKey(d)]) d.setUTCDate(d.getUTCDate() - 1);
+      if (!onTime(utcKey(d))) d.setUTCDate(d.getUTCDate() - 1);
       var n = 0;
-      while (log[utcKey(d)]) { n++; d.setUTCDate(d.getUTCDate() - 1); }
+      while (onTime(utcKey(d))) { n++; d.setUTCDate(d.getUTCDate() - 1); }
       return n;
+    },
+
+    /* ---------- Past days: play the last few challenges again (never on a board) ---------- */
+    PAST_DAYS: 5,
+
+    // Today first, then the PAST_DAYS days before it.
+    days: function () {
+      var out = [];
+      var d = new Date(this.key() + 'T00:00:00Z');
+      for (var i = 0; i <= this.PAST_DAYS; i++) { out.push(utcKey(d)); d.setUTCDate(d.getUTCDate() - 1); }
+      return out;
+    },
+
+    // "10 Dec 2026" (the day as the server counts it: UTC).
+    dayLabel: function (key) {
+      var lang = (FF.i18n && FF.i18n.getLang && FF.i18n.getLang()) || 'en';
+      var loc = /^en/.test(lang) ? 'en-GB' : lang;
+      try {
+        return new Date(key + 'T00:00:00Z').toLocaleDateString(loc, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+      } catch (e) { return key; }
+    },
+
+    // A past day's record on this device: played that day, or caught up on later.
+    pastEntry: function (key) {
+      var e = this.log()[key];
+      if (!e || !(e.done || e.started || e.late)) return null;
+      var best = Math.max(e.done ? (e.score || 0) : 0, e.best || 0);
+      return { played: true, best: best, live: !e.late, tries: e.tries || 0 };
+    },
+
+    // The game of each day in `keys`, from dailyMeta (one read). Resolves { day: gameId }.
+    gamesOn: function (keys) {
+      var out = {};
+      if (!FF.Cloud || !FF.Cloud.shared || !FF.Cloud.shared()) return Promise.resolve(out);
+      return FF.Cloud.publicGet('dailyMeta').then(function (meta) {
+        keys.forEach(function (k) { if (meta && meta[k] && meta[k].game) out[k] = meta[k].game; });
+        return out;
+      }, function () { return out; });
+    },
+
+    // A past day's game can be played here: in this version, switched on.
+    playableGame: function (id) {
+      var def = id && FF.Games.get(id);
+      return !!(def && (!FF.GameConfig || FF.GameConfig.enabled(id)));
+    },
+
+    // Play a past day: that day's rounds (config.daily seeds them), as often as you like.
+    startPast: function (key, gameId) {
+      if (key === this.key()) { this.start(); return; }
+      if (!this.playableGame(gameId)) {
+        FF.UI.toast(t('dailyNotAvailable', 'This challenge is not available any more.'), { type: 'error' });
+        return;
+      }
+      var log = this.log();
+      var e = log[key] || { late: true, game: gameId, best: 0, tries: 0 };
+      e.tries = (e.tries || 0) + 1;
+      e.game = e.game || gameId;
+      e.t0 = Date.now();
+      this._save(key, e);
+      FF.GameFlow.launch(gameId, { daily: key, dailyPast: true, skipIntro: true });
+    },
+
+    /* A past day's run ended: keep the best score on this device and work out where it would
+       have placed on that day's board. Never writes to the board.
+       Resolves { score, best, rank } (rank null without an account or a connection). */
+    finishPast: function (key, gameId, points) {
+      var score = Math.max(0, Math.round(points || 0));
+      var e = this.log()[key] || { late: true, game: gameId, tries: 1, t0: Date.now() };
+      // t0 marks a run in progress: the end of a game and leaving it count once between them.
+      if (e.t0 != null) {
+        e.last = score;
+        e.best = Math.max(e.best || 0, score);
+        delete e.t0;
+        this._save(key, e);
+      }
+      var best = Math.max(e.best || 0, e.done ? (e.score || 0) : 0);
+      return this.wouldBeRank(key, score).then(function (rank) { return { score: score, best: best, rank: rank }; });
+    },
+
+    // Where `score` would have placed on a day's board (1 = top), or null when it cannot be read.
+    wouldBeRank: function (key, score) {
+      var uid = me().uid;
+      if (!uid || !FF.Cloud || !FF.Cloud.available()) return Promise.resolve(null);
+      return FF.Leaderboards.top('daily/' + key, 1000).then(function (rows) {
+        var above = (rows || []).filter(function (r) { return r.key !== uid && r.score > score; }).length;
+        return above + 1;
+      }, function () { return null; });
+    },
+
+    // The words under a past day's result.
+    pastLine: function (score, rank) {
+      if (rank) return t('dailyWouldBe', 'Your score is {pts}. You would have been number {n} on the leaderboard.', { pts: fmt(score), n: rank });
+      return t('dailyPastScore', 'Your score is {pts}.', { pts: fmt(score) });
+    },
+
+    /* The daily challenge picker: today big at the top, then the last PAST_DAYS days. */
+    openPicker: function () {
+      var self = this;
+      if (FF.Access && FF.Access.gate) { FF.Access.gate('daily', function () { self._picker(); }); return; }
+      this._picker();
+    },
+
+    _picker: function () {
+      var self = this;
+      var keys = this.days();
+      var today = keys[0];
+      var body = FF.ui.div('dpick');
+      var sheet = null;
+      var close = function () { if (sheet) sheet.close(); };
+
+      // Today: the hero.
+      var hero = FF.ui.el('section', { class: 'dpick-hero' });
+      var cover = FF.ui.div('dpick-hero__cover');
+      hero.appendChild(cover);
+      var info = FF.ui.div('dpick-hero__info');
+      var kicker = FF.ui.span('dpick-hero__kicker');
+      kicker.appendChild(icon('calendar'));
+      kicker.appendChild(document.createTextNode(t('dailyToday', 'Today’s challenge') + ' · ' + self.dayLabel(today)));
+      info.appendChild(kicker);
+      var name = FF.ui.el('h3', { class: 'dpick-hero__name' }, '…');
+      info.appendChild(name);
+      var meta = FF.ui.div('dpick-hero__meta');
+      meta.appendChild(FF.ui.span('dpick-hero__time', t('dailyNewIn', 'New game in {time}', { time: untilText(self.msLeft()) })));
+      var streak = self.streak();
+      if (streak) {
+        var st = FF.ui.span('dpick-hero__streak');
+        st.appendChild(icon('fire'));
+        st.appendChild(document.createTextNode(String(streak)));
+        st.setAttribute('aria-label', t('streakN', '{n} day streak', { n: streak }));
+        meta.appendChild(st);
+      }
+      info.appendChild(meta);
+      hero.appendChild(info);
+      var d = self.today();
+      var heroAct = FF.ui.div('dpick-hero__act');
+      if (d) {
+        heroAct.appendChild(playedPill(d.done ? t('dailyPlayedPts', 'Played · {pts} pts', { pts: fmt(d.score) }) : t('dailyPlayed', 'Played')));
+        heroAct.appendChild(FF.UI.button(t('seeLeaderboard', 'Leaderboard'), { class: 'btn-lg btn-block', icon: 'trophy', onClick: function () { close(); FF.Nav.go('daily'); } }));
+      } else {
+        heroAct.appendChild(FF.UI.button(t('startDaily', 'Start today’s challenge'), { class: 'btn-lg btn-primary btn-block dpick-hero__play', icon: 'play', onClick: function () { close(); self.start(); } }));
+      }
+      hero.appendChild(heroAct);
+      body.appendChild(hero);
+      self.game(today).then(function (id) {
+        var def = id && FF.Games.get(id);
+        name.textContent = def ? FF.Leaderboards.gameName(id) : t('dailyChallenge', 'Daily challenge');
+        if (def) {
+          cover.style.setProperty('--art', FF.Assets.artUrl('covers', def.id));
+          cover.style.setProperty('--wash', FF.Assets.wash(def.category));
+        }
+      }).catch(function () {});
+
+      // The past days.
+      body.appendChild(FF.ui.el('h3', { class: 'dpick__head' }, t('dailyPastHead', 'Missed one? Play the last {n} days', { n: self.PAST_DAYS })));
+      body.appendChild(FF.ui.el('p', { class: 'dpick__note' }, t('dailyPastNote', 'Past challenges are just for fun: they do not go on the leaderboard.')));
+      var list = FF.ui.el('ul', { class: 'dpick__list' });
+      var rows = {};
+      keys.slice(1).forEach(function (k) {
+        var li = FF.ui.el('li', {});
+        var b = FF.ui.el('button', { type: 'button', class: 'dpick-day', disabled: true });
+        var thumb = FF.ui.span('dpick-day__thumb');
+        b.appendChild(thumb);
+        var txt = FF.ui.span('dpick-day__text');
+        txt.appendChild(FF.ui.el('strong', {}, t('dailyPlayDay', 'Play {date} Challenge', { date: self.dayLabel(k) })));
+        var sub = FF.ui.span('dpick-day__sub', '…');
+        txt.appendChild(sub);
+        b.appendChild(txt);
+        var past = self.pastEntry(k);
+        if (past) b.appendChild(playedPill(past.best ? t('dailyPlayedBest', 'Played · best {pts}', { pts: fmt(past.best) }) : t('dailyPlayed', 'Played')));
+        else { var go = FF.ui.span('dpick-day__go'); go.appendChild(icon('play')); b.appendChild(go); }
+        li.appendChild(b);
+        list.appendChild(li);
+        rows[k] = { btn: b, thumb: thumb, sub: sub };
+      });
+      body.appendChild(list);
+      self.gamesOn(keys.slice(1)).then(function (games) {
+        Object.keys(rows).forEach(function (k) {
+          var r = rows[k];
+          var id = games[k];
+          var def = id && FF.Games.get(id);
+          if (!def || !self.playableGame(id)) {
+            r.sub.textContent = t('dailyNotAvailableShort', 'Not available');
+            r.btn.classList.add('is-off');
+            return;
+          }
+          r.sub.textContent = FF.Leaderboards.gameName(id);
+          r.thumb.style.setProperty('--art', FF.Assets.artUrl('covers', def.id));
+          r.thumb.style.setProperty('--wash', FF.Assets.wash(def.category));
+          r.btn.disabled = false;
+          r.btn.addEventListener('click', function () { close(); self.startPast(k, id); });
+        });
+      });
+
+      sheet = FF.UI.sheet({ title: t('dailyChallenges', 'Daily challenges'), body: body, className: 'dpick-sheet' });
+      return sheet;
     },
 
     _save: function (key, entry) {
@@ -713,6 +918,7 @@ window.FF = window.FF || {};
       main.appendChild(card);
       var yesterday = FF.ui.el('p', { class: 'daily-game__yesterday' }, '');
       main.appendChild(yesterday);
+      main.appendChild(FF.UI.button(t('dailyPastBtn', 'Play past challenges'), { class: 'btn-block daily-past-btn', icon: 'calendar', onClick: function () { D.openPicker(); } }));
       D.game(D.key()).then(function (id) {
         FF.ui.clear(card);
         var def = id && FF.Games.get(id);
@@ -972,8 +1178,8 @@ window.FF = window.FF || {};
       st.setAttribute('aria-label', t('streakN', '{n} day streak', { n: streak }));
       daily.appendChild(st);
     }
-    daily.appendChild(FF.ui.span('today-card__go', d ? t('seeLeaderboard', 'Leaderboard') : t('play', 'Play')));
-    daily.addEventListener('click', function () { if (d) FF.Nav.go('daily'); else FF.Daily.start(); });
+    daily.appendChild(FF.ui.span('today-card__go', d ? t('dailyChallengesShort', 'Past days') : t('play', 'Play')));
+    daily.addEventListener('click', function () { FF.Daily.openPicker(); });
     wrap.appendChild(daily);
 
     var ch = FF.ui.el('button', { type: 'button', class: 'today-card today-card--pink' });

@@ -37,6 +37,11 @@ window.FF = window.FF || {};
   // ranked: on the daily challenge and leaderboards (only games FF.Leaderboards.eligible allows).
   var GAME_DEFAULTS = { enabled: true, tier: 'free', freePlays: 3, badge: null, ranked: true };
 
+  // daily: the daily challenge may pick this game. Only games the Content Studio can make
+  // videos of start switched on (players can then play what they saw); the admin portal's
+  // Daily switch adds more. Must match Leaderboards::DAILY_DEFAULT in api/lib/Leaderboards.php.
+  var DAILY_DEFAULT = ['letterRush', 'geoSpin'];
+
   var cfg = null;          // { games: {}, site: {} } from the database
   var listeners = [];
   var loading = null;
@@ -53,6 +58,7 @@ window.FF = window.FF || {};
   FF.GameConfig = {
     GUEST_GAMES: GUEST_GAMES,
     GUEST_FEATURES: GUEST_FEATURES,
+    DAILY_DEFAULT: DAILY_DEFAULT,
 
     /* Fetch the latest switches. Resolves true when anything changed. */
     load: function () {
@@ -85,6 +91,7 @@ window.FF = window.FF || {};
       var out = {};
       for (var k in GAME_DEFAULTS) out[k] = saved[k] != null ? saved[k] : GAME_DEFAULTS[k];
       out.guest = saved.guest != null ? !!saved.guest : GUEST_GAMES.indexOf(id) !== -1;
+      out.daily = typeof saved.daily === 'boolean' ? saved.daily : DAILY_DEFAULT.indexOf(id) !== -1;
       return out;
     },
     enabled: function (id) { return this.game(id).enabled !== false; },

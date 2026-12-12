@@ -179,6 +179,7 @@ window.FF = window.FF || {};
         if (settings[k] != null && settings[k] !== '') clean[k] = settings[k];
       });
       if (settings.ranked === false) clean.ranked = false;   // on leaderboards unless switched off
+      if (typeof settings.daily === 'boolean') clean.daily = settings.daily;   // in the daily challenge's pool
       return this.set('config/games/' + id, clean);
     },
     saveSite: function (site) { return this.set('config/site', site); },

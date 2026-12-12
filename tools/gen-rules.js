@@ -71,6 +71,8 @@ const rules = {
           badge: { ".validate": "newData.isString() && newData.val().matches(/^(new|hot)$/)" },
           // false takes the game off the daily challenge and leaderboards.
           ranked: { ".validate": "newData.isBoolean()" },
+          // The daily challenge may pick this game (FF.GameConfig DAILY_DEFAULT until set).
+          daily: { ".validate": "newData.isBoolean()" },
           "$other": { ".validate": false }
         }
       },

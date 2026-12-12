@@ -17,8 +17,51 @@ test('leaderboards: the daily game is picked ahead for today and tomorrow, once'
 
 test('leaderboards: a day already picked (by a player or an admin) is left alone', function () {
     $db = new MemoryRtdb();
-    $db->data['dailyMeta'] = ['2026-11-03' => ['game' => 'quickTap', 'by' => 'admin'], '2026-11-04' => ['game' => 'guessIt', 'by' => 'device']];
+    $db->data['dailyMeta'] = ['2026-11-03' => ['game' => 'quickTap', 'by' => 'admin'], '2026-11-04' => ['game' => 'geoSpin', 'by' => 'device']];
     eq([], (new Leaderboards($db))->scheduleDaily(strtotime('2026-11-03 09:00:00 UTC') * 1000));
+});
+
+test('leaderboards: the daily pool is the Studio games until the admin Daily switch says otherwise', function () {
+    $db = new MemoryRtdb();
+    $lb = new Leaderboards($db);
+    $pool = $lb->dailyGames();
+    sort($pool);
+    eq(['geoSpin', 'letterRush'], $pool);
+    $db->data['config/games'] = ['letterRush' => ['daily' => false], 'guessIt' => ['daily' => true]];
+    $pool = $lb->dailyGames();
+    sort($pool);
+    eq(['geoSpin', 'guessIt'], $pool, 'switched on and off in the admin portal');
+    $db->data['config/games'] = ['letterRush' => ['daily' => false], 'geoSpin' => ['enabled' => false]];
+    eq(count($lb->activeGames()), count($lb->dailyGames()), 'nothing on: every active game');
+});
+
+test('leaderboards: with two games the daily alternates, never twice in a row', function () {
+    $db = new MemoryRtdb();
+    $db->data['dailyMeta'] = [];   // so days nest under dailyMeta, as in Firebase
+    $lb = new Leaderboards($db);
+    $t = strtotime('2026-12-12 01:00:00 UTC');
+    $prev = null;
+    for ($i = 0; $i < 10; $i++) {
+        $lb->scheduleDaily(($t + $i * 86400) * 1000);
+        $g = $db->get('dailyMeta/' . gmdate('Y-m-d', $t + $i * 86400))['game'];
+        eq(true, in_array($g, ['letterRush', 'geoSpin'], true), $g);
+        eq(true, $g !== $prev, 'day ' . $i . ' repeats ' . $g);
+        $prev = $g;
+    }
+    eq(13, Leaderboards::repeatDays(14));
+    eq(14, Leaderboards::repeatDays(30));
+    eq(0, Leaderboards::repeatDays(1));
+});
+
+test('leaderboards: tomorrow is picked again when its game left the pool; today and admin picks stay', function () {
+    $db = new MemoryRtdb();
+    $db->data['dailyMeta'] = ['2026-12-11' => ['game' => 'quickTap', 'by' => 'server'], '2026-12-12' => ['game' => 'guessIt', 'by' => 'server']];
+    $wrote = (new Leaderboards($db))->scheduleDaily(strtotime('2026-12-11 09:00:00 UTC') * 1000);
+    eq(['2026-12-12'], array_keys($wrote));
+    eq(true, in_array($wrote['2026-12-12'], ['letterRush', 'geoSpin'], true));
+    eq('quickTap', $db->get('dailyMeta/2026-12-11')['game'], 'today is never changed');
+    $db->data['dailyMeta'] = ['2026-12-11' => ['game' => 'quickTap', 'by' => 'server'], '2026-12-12' => ['game' => 'guessIt', 'by' => 'admin']];
+    eq([], (new Leaderboards($db))->scheduleDaily(strtotime('2026-12-11 09:00:00 UTC') * 1000), 'an admin pick is kept');
 });
 
 test('leaderboards: switched-off games and games off the leaderboards are never picked', function () {
