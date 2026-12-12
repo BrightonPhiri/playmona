@@ -107,13 +107,14 @@ window.FF = window.FF || {};
   /* ================= Settings UI helpers ================= */
   FF.SettingsUI = {
     // Duration picker: preset buttons + custom minutes/seconds inputs.
-    // onChange(seconds) is invoked on every change.
-    // Duration picker: preset buttons + custom minutes/seconds inputs.
-    // onChange(seconds) is invoked on every change. Pass { allowOff: true }
+    // onChange(seconds) is invoked on every change the player makes, never while the picker is being
+    // built: a setup screen's onChange often refreshes controls that are made after the picker, and
+    // calling it during the build crashed Bible Quiz. Pass { allowOff: true }
     // to include an Off (0) preset for per-game timers.
     duration: function (currentSeconds, onChange, opts) {
       opts = opts || {};
       const allowOff = !!opts.allowOff;
+      const given = currentSeconds;   // as passed, so a missing or out-of-range value still reaches the owner
       if (currentSeconds == null || isNaN(currentSeconds)) currentSeconds = allowOff ? 0 : 60;
       const wrap = FF.ui.div('duration-picker');
       const presets = opts.presets || (allowOff
@@ -139,12 +140,12 @@ window.FF = window.FF || {};
       if (opts.label) segWrap.setAttribute('aria-label', opts.label);
       let minInput, secInput, custom;
 
-      function apply(total) {
+      function apply(total, quiet) {
         total = Math.round(total || 0);
         if (allowOff && total <= 0) total = 0;
         else total = Math.max(1, Math.min(3600, total));
         currentSeconds = total;
-        if (onChange) onChange(total);
+        if (onChange && !quiet) onChange(total);
         FF.ui.$$('.seg__btn', segWrap).forEach(function (b) {
           b.classList.toggle('active', parseInt(b.dataset.secs, 10) === total);
         });
@@ -188,7 +189,9 @@ window.FF = window.FF || {};
       custom.appendChild(FF.ui.span('', 'sec'));
       wrap.appendChild(custom);
 
-      apply(currentSeconds);
+      apply(currentSeconds, true);
+      // A stored value outside the range was pulled into it: tell the owner once the build is done.
+      if (onChange && currentSeconds !== given) setTimeout(function () { onChange(currentSeconds); }, 0);
       return wrap;
     },
 
@@ -199,17 +202,18 @@ window.FF = window.FF || {};
       opts = opts || {};
       const min = opts.min || 1;
       const max = opts.max || 100;
+      const given = current;
       current = Number(current) || 0;
       const wrap = FF.ui.div('duration-picker');
       const segWrap = FF.ui.div('seg');
       if (opts.label) segWrap.setAttribute('aria-label', opts.label);
       let input = null;
 
-      function apply(v, fromInput) {
+      function apply(v, fromInput, quiet) {
         v = Math.round(Number(v) || 0);
         if (v !== 0) v = Math.max(min, Math.min(max, v));
         current = v;
-        if (onChange) onChange(v);
+        if (onChange && !quiet) onChange(v);
         FF.ui.$$('.seg__btn', segWrap).forEach(function (b) {
           b.classList.toggle('active', parseInt(b.dataset.value, 10) === v);
         });
@@ -237,7 +241,9 @@ window.FF = window.FF || {};
       if (opts.unit) custom.appendChild(FF.ui.span('', opts.unit));
       wrap.appendChild(custom);
 
-      apply(current);
+      // Quiet on build, like duration(): onChange is for the player's changes.
+      apply(current, false, true);
+      if (onChange && current !== given) setTimeout(function () { onChange(current); }, 0);
       return wrap;
     }
   };
