@@ -2748,7 +2748,7 @@ button.imp-card:focus-visible { outline: 3px solid var(--focus-ring); outline-of
 @media (prefers-reduced-motion: reduce) {
   .srt, .srt * { animation: none !important; transition-duration: 0.01s !important; }
 }
-/* ---------- Stacoend (js/games/stacoend.js) ----------
+/* ---------- Word Hooks (js/games/stacoend.js) ----------
    Start, Contain, End. Candy letter tiles (brand colours, like the cover)
    with dashed gaps where the player's letters go. Each kind of challenge has
    its own colour: start green, contain blue, end pink, start + end purple. */
