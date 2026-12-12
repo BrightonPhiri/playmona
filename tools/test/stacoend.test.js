@@ -29,11 +29,18 @@ const IGHT = { kind: 'contain', a: 'ight' };
 const ING = { kind: 'end', a: 'ing' };
 const B_T = { kind: 'both', a: 'b', b: 't' };
 
-test('stacoend: words fit START, CONTAIN, END and START + END', function () {
+test('stacoend: words fit START, MIDDLE, END and START + END', function () {
   const S = load().Stacoend;
   ['bread', 'bridge', 'bright', 'brown'].forEach(function (w) { assert(S.fits(w, BR), w + ' starts with br'); });
   assert(!S.fits('abroad', BR), 'br in the middle is not a start');
-  ['light', 'night', 'bright', 'frightened'].forEach(function (w) { assert(S.fits(w, IGHT), w + ' contains ight'); });
+  ['lighter', 'mighty', 'frightened', 'nightly'].forEach(function (w) { assert(S.fits(w, IGHT), w + ' has ight in the middle'); });
+  ['light', 'night', 'bright'].forEach(function (w) { assert(!S.fits(w, IGHT), w + ' ends with ight, so it is not in the middle'); });
+  const ALL = { kind: 'contain', a: 'all' };
+  assert(!S.fits('ball', ALL), 'ball ends with all');
+  assert(!S.fits('allow', ALL), 'allow starts with all');
+  assert(S.fits('balls', ALL) && S.fits('tallest', ALL), 'balls and tallest have all in the middle');
+  assert(S.fits('allballs', ALL), 'a later match in the middle still counts');
+  assert(!S.fits('all', ALL), 'the letters alone never fit');
   assert(!S.fits('lighter', ING), 'ends with er, not ing');
   ['running', 'playing', 'singing'].forEach(function (w) { assert(S.fits(w, ING), w + ' ends with ing'); });
   assert(!S.fits('ingot', ING), 'ing at the start is not an end');
@@ -61,7 +68,10 @@ test('stacoend: submissions are cleaned and checked against the dictionary', fun
   const ok = S.check('Bridge', BR, {});
   assert(ok.ok, 'a real word that fits');
   assertEqual(ok.word, 'bridge');
-  assert(S.check('night', IGHT, {}).ok && S.check('playing', ING, {}).ok && S.check('basket', B_T, {}).ok);
+  assert(S.check('mighty', IGHT, {}).ok && S.check('playing', ING, {}).ok && S.check('basket', B_T, {}).ok);
+  assertEqual(S.check('night', IGHT, {}).reason, 'pattern', 'IGHT at the end is not the middle');
+  assert(/at the end/.test(S.reasonText('pattern', IGHT, 'night')), 'says the letters are at the end');
+  assert(/at the start/.test(S.reasonText('pattern', { kind: 'contain', a: 'all' }, 'allow')), 'says the letters are at the start');
   // A custom word list can replace the bank.
   assert(S.check('brzz', BR, {}, function (w) { return w === 'brzz'; }).ok, 'the dictionary check is pluggable');
 });

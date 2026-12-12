@@ -1,10 +1,12 @@
 /* ============================================================
    PLAYMONA — games/stacoend.js
    Stacoend (Start · Contain · End): each round sets a challenge, such
-   as "words that start with BR", "contain IGHT" or "end with ING".
+   as "words that start with BR", "IGHT in the middle" or "end with ING".
+   A Middle round (kind 'contain' in the code and in rooms) needs letters
+   on both sides: BALL does not count for ALL, because it ends with ALL.
    Type as many real words that fit as you can before the clock runs out.
 
-   - Modes: Start, Contain, End, or Mixed (every round a different kind,
+   - Modes: Start, Middle, End, or Mixed (every round a different kind,
      including "starts with B and ends with T").
    - Levels: easy, medium, hard letters; the round clock is set apart.
    - Solo with a setup screen and personal bests; pass and play (everyone
@@ -139,17 +141,25 @@ window.FF = window.FF || {};
   }
 
   /* Does a (clean, lower-case) word fit the challenge? The word must be
-     more than the letters themselves: "ing" never fits END ING. */
+     more than the letters themselves: "ing" never fits END ING.
+     MIDDLE needs a letter before and after: BALLS fits ALL, BALL does not. */
   function fits(word, ch) {
     if (!word || !ch) return false;
     if (ch.kind === 'start') return word.length > ch.a.length && word.indexOf(ch.a) === 0;
     if (ch.kind === 'end') return word.length > ch.a.length && word.slice(-ch.a.length) === ch.a;
-    if (ch.kind === 'contain') return word.length > ch.a.length && word.indexOf(ch.a) !== -1;
+    if (ch.kind === 'contain') return inMiddle(word, ch.a);
     if (ch.kind === 'both') {
       return word.length >= ch.a.length + ch.b.length && word.length > Math.max(ch.a.length, ch.b.length) &&
         word.indexOf(ch.a) === 0 && word.slice(-ch.b.length) === ch.b;
     }
     return false;
+  }
+
+  /* The letters sit inside the word, with at least one letter on each side.
+     The first match after the first letter ends soonest, so it is the one to test. */
+  function inMiddle(word, frag) {
+    var i = word.indexOf(frag, 1);
+    return i !== -1 && i + frag.length < word.length;
   }
 
   /* Common words (bank tiers 1-2) that fit, up to limit. */
@@ -274,7 +284,7 @@ window.FF = window.FF || {};
 
   function modeLabel(m) {
     return {
-      start: t('scModeStart', 'Start'), contain: t('scModeContain', 'Contain'),
+      start: t('scModeStart', 'Start'), contain: t('scModeMiddle', 'Middle'),
       end: t('scModeEnd', 'End'), mixed: t('scModeMixed', 'Mixed')
     }[m] || m;
   }
@@ -282,7 +292,7 @@ window.FF = window.FF || {};
     return { easy: t('easy', 'Easy'), medium: t('medium', 'Medium'), hard: t('hard', 'Hard') }[l] || l;
   }
   function kindLabel(k) {
-    return { start: t('scStart', 'Start'), contain: t('scContain', 'Contain'), end: t('scEnd', 'End'), both: t('scBoth', 'Start + End') }[k] || k;
+    return { start: t('scStart', 'Start'), contain: t('scMiddle', 'Middle'), end: t('scEnd', 'End'), both: t('scBoth', 'Start + End') }[k] || k;
   }
   function up(s) { return String(s || '').toUpperCase(); }
 
@@ -290,14 +300,14 @@ window.FF = window.FF || {};
   function sentence(ch) {
     if (ch.kind === 'start') return t('scSayStart', 'Words that start with {a}', { a: up(ch.a) });
     if (ch.kind === 'end') return t('scSayEnd', 'Words that end with {a}', { a: up(ch.a) });
-    if (ch.kind === 'contain') return t('scSayContain', 'Words that contain {a}', { a: up(ch.a) });
+    if (ch.kind === 'contain') return t('scSayMiddle', 'Words with {a} in the middle', { a: up(ch.a) });
     return t('scSayBoth', 'Words that start with {a} and end with {b}', { a: up(ch.a), b: up(ch.b) });
   }
   /* Which kind of challenge a round was. The short text alone ('C…') does not say, and in a
      Mixed run every round can be a different kind. */
   function kindLabel(k) {
     if (k === 'start') return t('scModeStart', 'Start');
-    if (k === 'contain') return t('scModeContain', 'Contain');
+    if (k === 'contain') return t('scModeMiddle', 'Middle');
     if (k === 'end') return t('scModeEnd', 'End');
     return t('scKindBoth', 'Start and end');
   }
@@ -329,7 +339,7 @@ window.FF = window.FF || {};
     return list;
   }
 
-  function reasonText(r, ch) {
+  function reasonText(r, ch, word) {
     switch (r) {
       case 'symbols': return t('scWhySymbols', 'Letters only: one word, no spaces or symbols.');
       case 'dupe': return t('scWhyDupe', 'You already have that one.');
@@ -339,7 +349,12 @@ window.FF = window.FF || {};
       case 'pattern':
         if (ch.kind === 'start') return t('scWhyStart', 'Doesn’t start with {a}.', { a: up(ch.a) });
         if (ch.kind === 'end') return t('scWhyEnd', 'Doesn’t end with {a}.', { a: up(ch.a) });
-        if (ch.kind === 'contain') return t('scWhyContain', 'Doesn’t contain {a}.', { a: up(ch.a) });
+        if (ch.kind === 'contain') {
+          word = String(word || '');
+          if (word.indexOf(ch.a) === 0) return t('scWhyMiddleStart', '{a} is at the start. It must be in the middle, with letters on both sides.', { a: up(ch.a) });
+          if (word.length > ch.a.length && word.slice(-ch.a.length) === ch.a) return t('scWhyMiddleEnd', '{a} is at the end. It must be in the middle, with letters on both sides.', { a: up(ch.a) });
+          return t('scWhyMiddle', 'Needs {a} in the middle.', { a: up(ch.a) });
+        }
         return t('scWhyBoth', 'Must start with {a} and end with {b}.', { a: up(ch.a), b: up(ch.b) });
       case 'word': return t('scWhyWord', 'Not in the dictionary.');
       default: return '';
@@ -553,7 +568,7 @@ window.FF = window.FF || {};
         var reason = res.reason;
         if (reason !== 'dupe' && tried[res.word]) reason = 'tried';
         else if (reason !== 'dupe') { tried[res.word] = true; rejected++; }
-        feedback('bad', (res.word ? up(res.word) + ': ' : '') + reasonText(reason, ch));
+        feedback('bad', (res.word ? up(res.word) + ': ' : '') + reasonText(reason, ch, res.word));
         api.audio.play('wrong');
         buzz([20, 40, 20]);
         form.classList.remove('is-bad');
@@ -706,14 +721,14 @@ window.FF = window.FF || {};
     var gs = sanitize(Object.assign({}, defaults(), saved || {}));
     var stage = FF.GameUI.stage({ center: true, className: 'sc sq-setup' });
     stage.appendChild(FF.GameUI.kicker(t('scName', 'Stacoend')));
-    stage.appendChild(FF.GameUI.prompt(t('scSetupTitle', 'Start, contain or end?'), 'md'));
+    stage.appendChild(FF.GameUI.prompt(t('scSetupTitle', 'Start, middle or end?'), 'md'));
 
     var demo = FF.ui.div('sc-demo');
     [{ kind: 'start', a: 'br' }, { kind: 'contain', a: 'ight' }, { kind: 'end', a: 'ing' }].forEach(function (ch) {
       var d = FF.ui.div('sc-demo__item sc-demo__item--' + ch.kind);
       d.appendChild(FF.ui.span('sc-demo__kind', kindLabel(ch.kind)));
       d.appendChild(FF.ui.span('sc-demo__frag', shortText(ch)));
-      d.appendChild(FF.ui.span('sc-demo__eg', { start: 'bread, bridge', contain: 'light, night', end: 'singing, playing' }[ch.kind]));
+      d.appendChild(FF.ui.span('sc-demo__eg', { start: 'bread, bridge', contain: 'lighter, mighty', end: 'singing, playing' }[ch.kind]));
       demo.appendChild(d);
     });
     stage.appendChild(demo);
@@ -973,7 +988,7 @@ window.FF = window.FF || {};
   FF.registerGame({
     id: 'stacoend',
     name: 'Stacoend',
-    description: 'Start, Contain, End: race the clock to type real words that start with, contain or end with the letters shown.',
+    description: 'Start, Middle, End: race the clock to type real words that start with, have in the middle or end with the letters shown.',
     category: 'words',
     icon: '🔡',
     players: [1, 8],
@@ -984,7 +999,7 @@ window.FF = window.FF || {};
     defaultMode: 'solo',
     setup: true,
     howToPlay: [
-      'Each round shows letters and a rule: START (words that begin with them), CONTAIN (anywhere inside) or END (words that finish with them).',
+      'Each round shows letters and a rule: START (words that begin with them), MIDDLE (letters on both sides, so BALL does not count for ALL) or END (words that finish with them).',
       'Mixed plays all three, plus rounds like “starts with B and ends with T”.',
       'Type a word and press Enter. Only real English words that fit count, and each word only once.',
       '1 point a letter (up to 10), +3 for 8 letters or more, +2 for a rare word.',
