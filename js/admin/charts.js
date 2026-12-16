@@ -95,6 +95,18 @@ window.FF = window.FF || {};
       y: function (val) { return pad.t + ih - (val / sc.top) * ih; } };
   }
 
+  // A soft wash under a line, fading to nothing at the baseline.
+  var gradSeq = 0;
+  function wash(root, tone) {
+    var id = 'acg' + (++gradSeq);
+    var defs = svg('defs', {});
+    var g = svg('linearGradient', { id: id, x1: 0, y1: 0, x2: 0, y2: 1 });
+    var a = svg('stop', { offset: '0%' }); a.setAttribute('style', 'stop-color: var(' + (tone || '--chart-1') + '); stop-opacity: 0.32');
+    var b = svg('stop', { offset: '100%' }); b.setAttribute('style', 'stop-color: var(' + (tone || '--chart-1') + '); stop-opacity: 0');
+    g.appendChild(a); g.appendChild(b); defs.appendChild(g); root.appendChild(defs);
+    return 'url(#' + id + ')';
+  }
+
   function redrawOnResize(el, draw) {
     if (el._chartObs) el._chartObs.disconnect();
     if (!window.ResizeObserver) return;
@@ -109,6 +121,30 @@ window.FF = window.FF || {};
 
   FF.AdminCharts = {
     compact: compact,
+
+    /* A tiny trend line with no axes, for stat cards. values: numbers, oldest first. */
+    spark: function (el, values, opts) {
+      opts = opts || {};
+      el.innerHTML = '';
+      var W = opts.width || 120, H = opts.height || 36, p = 3;
+      // Scaled between the period's low and high, so the shape of the trend shows.
+      var max = Math.max.apply(null, values.concat([0]));
+      var min = Math.min.apply(null, values.concat([max]));
+      var span = max - min || 1;
+      var n = Math.max(1, values.length - 1);
+      var root = svg('svg', { width: '100%', height: H, viewBox: '0 0 ' + W + ' ' + H, preserveAspectRatio: 'none', class: 'spark', 'aria-hidden': 'true' });
+      var xy = values.map(function (v, i) { return [p + (i / n) * (W - p * 2), H - p - (((v || 0) - min) / span) * (H - p * 2) * 0.8 - (H - p * 2) * 0.1]; });
+      if (xy.length === 1) xy.push([W - p, xy[0][1]]);
+      var line = xy.map(function (c, i) { return (i ? 'L' : 'M') + c[0].toFixed(1) + ',' + c[1].toFixed(1); }).join('');
+      var fill = wash(root, opts.tone);
+      var area = svg('path', { d: line + 'L' + (W - p) + ',' + H + 'L' + p + ',' + H + 'Z' });
+      area.setAttribute('style', 'fill: ' + fill);
+      root.appendChild(area);
+      var stroke = svg('path', { d: line, class: 'spark__line', 'vector-effect': 'non-scaling-stroke' });
+      if (opts.tone) stroke.setAttribute('style', 'stroke: var(' + opts.tone + ')');
+      root.appendChild(stroke);
+      el.appendChild(root);
+    },
 
     columns: function (el, points, opts) {
       opts = opts || {};
@@ -149,7 +185,10 @@ window.FF = window.FF || {};
         var xy = points.map(function (p, i) { return [f.pad.l + f.band * i + f.band / 2, f.y(p.value || 0)]; });
         var line = xy.map(function (c, i) { return (i ? 'L' : 'M') + c[0].toFixed(1) + ',' + c[1].toFixed(1); }).join('');
         var base = f.pad.t + f.ih;
-        f.root.appendChild(svg('path', { d: line + 'L' + xy[xy.length - 1][0] + ',' + base + 'L' + xy[0][0] + ',' + base + 'Z', class: 'chart-area' }));
+        var fill = wash(f.root);
+        var area = svg('path', { d: line + 'L' + xy[xy.length - 1][0] + ',' + base + 'L' + xy[0][0] + ',' + base + 'Z', class: 'chart-area' });
+        area.setAttribute('style', 'fill: ' + fill);
+        f.root.appendChild(area);
         f.root.appendChild(svg('path', { d: line, class: 'chart-line' }));
         // End dot, labelled with the latest value.
         var last = xy[xy.length - 1];

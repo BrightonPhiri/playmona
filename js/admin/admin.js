@@ -14,15 +14,38 @@ window.FF = window.FF || {};
 (function () {
   'use strict';
 
-  var PAGES = [
-    { id: 'overview', label: 'Overview', icon: 'chart-line' },
-    { id: 'games', label: 'Games', icon: 'game-controller' },
-    { id: 'users', label: 'Players', icon: 'users' },
-    { id: 'finance', label: 'Finances', icon: 'stack' },
-    { id: 'rooms', label: 'Live rooms', icon: 'wifi' },
-    { id: 'crew', label: 'Crew', icon: 'users-three' },
-    { id: 'site', label: 'Site', icon: 'gear' }
+  /* Every page, grouped the way the menus show them (js/admin/shell.js draws the menus).
+     The id is the address (#orders). 'overview' stays the dashboard's id so old links work. */
+  var GROUPS = [
+    { id: 'home', label: 'Dashboard', icon: 'house', pages: [
+      { id: 'overview', label: 'Dashboard', icon: 'house', desc: 'Money, players and what needs you' }
+    ] },
+    { id: 'people', label: 'Players', icon: 'users', pages: [
+      { id: 'users', label: 'Players', icon: 'users', desc: 'Accounts, guests, Plus and bans' },
+      { id: 'rooms', label: 'Live rooms', icon: 'wifi', desc: 'Rooms open now and Watch live' },
+      { id: 'crew', label: 'Crew', icon: 'users-three', desc: 'Server players who fill empty seats' },
+      { id: 'usage', label: 'Usage', icon: 'chart-line', desc: 'Visitors, plays, sign-ups and installs' }
+    ] },
+    { id: 'content', label: 'Content', icon: 'game-controller', pages: [
+      { id: 'games', label: 'Games', icon: 'game-controller', desc: 'On or off, guests, Plus and badges' },
+      { id: 'daily', label: 'Daily & leaderboards', icon: 'trophy', desc: 'The game of the day and the boards' }
+    ] },
+    { id: 'money', label: 'Money', icon: 'coins', pages: [
+      { id: 'finance', label: 'Overview', icon: 'coins', desc: 'Takings, balance and best sellers' },
+      { id: 'orders', label: 'Orders', icon: 'receipt', desc: 'Every checkout and its invoice' },
+      { id: 'plans', label: 'Plus plans', icon: 'crown', desc: 'Prices, sales and plan pictures' },
+      { id: 'providers', label: 'Payments', icon: 'credit-card', desc: 'Linkwa, Nardopay and showing Plus' }
+    ] },
+    { id: 'settings', label: 'Settings', icon: 'gear', pages: [
+      { id: 'site', label: 'General', icon: 'megaphone', desc: 'Announcement and maintenance' },
+      { id: 'features', label: 'Online features', icon: 'toggle', desc: 'Switch features off for players' },
+      { id: 'guests', label: 'Guests', icon: 'user', desc: 'What guests can use without an account' }
+    ] }
   ];
+  var PAGES = [];
+  GROUPS.forEach(function (g) { g.pages.forEach(function (p) { p.group = g; PAGES.push(p); }); });
+  // Old addresses from before the pages were split.
+  var MOVED = { dashboard: 'overview', finances: 'finance' };
 
   var el = function (tag, attrs, kids) { return FF.ui.el(tag, attrs, kids); };
   function main() { return document.getElementById('admin-main'); }
@@ -78,11 +101,13 @@ window.FF = window.FF || {};
 
   function current() {
     var id = (window.location.hash || '').replace('#', '');
+    id = MOVED[id] || id;
     return PAGES.some(function (p) { return p.id === id; }) ? id : 'overview';
   }
+  function page(id) { return PAGES.filter(function (p) { return p.id === id; })[0]; }
 
-  // Header tabs on wide screens, bottom tab bar on phones (js/admin/shell.js).
-  function nav() { FF.AdminShell.nav(PAGES, current()); }
+  // Menus in the header on wide screens, bottom bar on phones (js/admin/shell.js).
+  function nav() { FF.AdminShell.nav(GROUPS, current()); }
 
   function show() {
     nav();
@@ -91,9 +116,12 @@ window.FF = window.FF || {};
     if (FF.AdminData.mode() === 'local') {
       m.appendChild(el('p', { class: 'notice notice--info admin-devnote' }, 'Test mode: showing this browser\'s own test data (device-only accounts), not the live site.'));
     }
+    var p = page(id);
+    // The other pages in this group, as tabs above the page.
+    if (p.group.pages.length > 1) m.appendChild(FF.AdminShell.subnav(p.group, id));
     FF.safe(function () { FF.AdminPages[id](m); });
-    var label = PAGES.filter(function (p) { return p.id === id; })[0].label;
-    document.title = label + ' · Admin · PlayMona';
+    document.title = (p.group.pages.length > 1 && p.label !== p.group.label ? p.group.label + ' · ' + p.label : p.label) + ' · Admin · PlayMona';
+    window.scrollTo(0, 0);
     m.focus({ preventScroll: true });
   }
 
@@ -116,6 +144,7 @@ window.FF = window.FF || {};
       // Admins count as active too, and get their own entry in the player list.
       if (FF.Track) FF.Track.seen();
       window.addEventListener('hashchange', show);
+      FF.Admin = { reload: show, groups: GROUPS };
       show();
     }).catch(function () {
       message('Could not connect', 'Check the internet connection and try again.', [

@@ -1,8 +1,10 @@
 /* ============================================================
    PLAYMONA — admin/pages.js
-   The admin portal's pages: Overview, Games, Users, Live rooms
-   and Site. Each page is a function (main) that draws into the
-   main area and loads its own data.
+   The admin portal's pages: Usage, Games, Players, Live rooms,
+   Daily & leaderboards, and the Settings pages (General, Online
+   features, Guests). The dashboard is js/admin/dashboard.js.
+   Each page is a function (main) that draws into the main area
+   and loads its own data.
    ============================================================ */
 window.FF = window.FF || {};
 
@@ -236,18 +238,20 @@ window.FF = window.FF || {};
   // Shared with js/admin/details.js.
   FF.AdminKit = {
     el: el, icon: icon, card: card, tile: tile, loading: loading, failed: failed,
-    shortDate: shortDate, longDate: longDate, ago: ago, num: num, catName: catName, gameName: gameName
+    shortDate: shortDate, longDate: longDate, ago: ago, num: num, catName: catName, gameName: gameName,
+    head: head, saved: saved, lastDays: lastDays, summarise: summarise, activeOn: activeOn, visitorsOn: visitorsOn
   };
 
   FF.AdminPages = {
     /* ================= Overview ================= */
-    overview: function (main) {
+    /* ================= Players: Usage (visitors, plays, sign-ups) ================= */
+    usage: function (main) {
       var range = FF.UI.segmented({
         label: 'Time range', value: state.range,
         options: [{ label: '7 days', value: 7 }, { label: '30 days', value: 30 }, { label: '90 days', value: 90 }],
         onChange: function (v) { state.range = v; draw(); }
       });
-      main.appendChild(head('Overview', 'How PlayMona is being used. Days are UTC dates.', range));
+      main.appendChild(head('Usage', 'How PlayMona is being used. Days are UTC dates.', range));
       var body = el('div', { class: 'admin-stack' });
       main.appendChild(body);
 
@@ -645,36 +649,21 @@ window.FF = window.FF || {};
       draw();
     },
 
-    /* ================= Site ================= */
+    /* ================= Settings: General ================= */
     site: function (main) {
-      main.appendChild(head('Site', 'Messages to players, maintenance, online features, and what guests can use.'));
-      var box = el('div', { class: 'admin-stack' });
-      main.appendChild(box);
-      loading(box);
-
-      D().config().then(function (cfg) {
-        FF.ui.clear(box);
-        var site = Object.assign({ maintenance: false, announcement: '' }, cfg.site || {});
-        site.guest = Object.assign({}, FF.GameConfig.GUEST_FEATURES, site.guest || {});
-        var features = {};
-        FF.GameConfig.FEATURES.forEach(function (k) { features[k] = !(site.features && site.features[k] === false); });
-        site.features = features;
-        function save() {
-          var clean = { maintenance: !!site.maintenance, payments: !!site.payments, guest: site.guest, features: site.features };
-          // Keep the viewer limits and leaderboard settings (saved on their own below).
-          if (site.watch) clean.watch = site.watch;
-          if (site.leaderboard) clean.leaderboard = site.leaderboard;
-          if (site.announcement) clean.announcement = site.announcement;
-          return D().saveSite(clean).then(function () { saved(); }, function () { saved(false); });
-        }
-
+      withSite(main, 'General', 'What every player sees: the message on the home screen, and maintenance mode.', function (box, site, save) {
         var ann = card('Announcement', 'A short message at the top of the home screen, for news like a new game. Leave it empty to hide it.');
         var text = el('textarea', { class: 'input admin-textarea', maxlength: 200, rows: 3, 'aria-label': 'Announcement' });
         text.value = site.announcement || '';
         ann.appendChild(text);
+        var count = el('span', { class: 'admin-count', 'aria-live': 'polite' });
+        function counted() { count.textContent = text.value.length + ' / 200'; }
+        text.addEventListener('input', counted);
+        counted();
         var annActs = el('div', { class: 'admin-actions' });
         annActs.appendChild(FF.UI.button('Save announcement', { class: 'btn-primary', icon: 'megaphone', onClick: function () { site.announcement = text.value.trim(); save(); } }));
-        annActs.appendChild(FF.UI.button('Clear', { class: 'btn-ghost', onClick: function () { text.value = ''; site.announcement = ''; save(); } }));
+        annActs.appendChild(FF.UI.button('Clear', { class: 'btn-ghost', onClick: function () { text.value = ''; counted(); site.announcement = ''; save(); } }));
+        annActs.appendChild(count);
         ann.appendChild(annActs);
         box.appendChild(ann);
 
@@ -689,22 +678,18 @@ window.FF = window.FF || {};
               title: 'Turn on maintenance mode?', body: 'Everyone who opens PlayMona will see the maintenance screen until you turn it off.',
               confirmLabel: 'Turn on', danger: true,
               onConfirm: function () { site.maintenance = true; save(); },
-              onCancel: function () { FF.AdminPages.site(FF.ui.clear(main)); }
+              onCancel: function () { FF.Admin.reload(); }
             });
           }
         }));
         box.appendChild(maint);
+      });
+    },
 
-        var pay = card('Payments', 'PlayMona Plus and paid games, through Linkwa (Zimbabwe) and Nardopay (everywhere else). Admins always see the Plus page, so you can test before turning this on. Prices, pictures and the providers are on the Finances page.');
-        pay.appendChild(FF.UI.switchRow({
-          label: 'Show PlayMona Plus to players',
-          description: 'Adds PlayMona Plus to every account menu. Turn on once live payments are set up on the server.',
-          checked: !!site.payments,
-          onChange: function (on) { site.payments = on; save(); }
-        }));
-        box.appendChild(pay);
-
-        var feats = card('Online features', 'Switch a feature off to hide it from every player: its card, buttons and links go away. You still see it, marked \u201cOff for players\u201d, so you can test it. Players pick up a change the next time they open PlayMona or come back to it.');
+    /* ================= Settings: Online features ================= */
+    features: function (main) {
+      withSite(main, 'Online features', 'Switch a feature off to hide it from every player: its card, buttons and links go away. You still see it, marked “Off for players”, so you can test it.', function (box, site, save) {
+        var feats = card('Features', 'Players pick up a change the next time they open PlayMona or come back to it.');
         [
           { key: 'rooms', label: 'Play with friends', desc: 'Private rooms with a code, and room invite links.' },
           { key: 'liveMatch', label: 'Live match', desc: 'Play with people who are online right now.' },
@@ -723,37 +708,25 @@ window.FF = window.FF || {};
                 title: 'Turn off ' + f.label + '?', body: f.warn,
                 confirmLabel: 'Turn off', danger: true,
                 onConfirm: function () { site.features[f.key] = false; save(); },
-                onCancel: function () { FF.AdminPages.site(FF.ui.clear(main)); }
+                onCancel: function () { FF.Admin.reload(); }
               });
             }
           }));
         });
         box.appendChild(feats);
 
-        var guests = card('Guests', 'Guests play without an account. Each locked feature invites them to sign up free. Choose guest games on the Games page.');
-        [
-          { key: 'online', label: 'Play online with friends', desc: 'Create and join rooms.' },
-          { key: 'daily', label: 'Daily challenge', desc: 'The daily 10 questions and leaderboard.' },
-          { key: 'challenge', label: 'Challenge a friend', desc: 'Send and accept score challenges.' },
-          { key: 'gameNight', label: 'Game night', desc: 'Tournaments of several games.' }
-        ].forEach(function (f) {
-          guests.appendChild(FF.UI.switchRow({
-            label: f.label, description: f.desc, checked: !!site.guest[f.key],
-            onChange: function (on) { site.guest[f.key] = on; save(); }
-          }));
-        });
-        box.appendChild(guests);
-
         var lim = Object.assign({}, D().WATCH_DEFAULTS, site.watch || {});
-        var watchCard = card('Viewer limits', 'How many people can watch games at once. Firebase\u2019s free plan allows 100 connections in total. Raise these after moving to the Blaze plan.');
+        var watchCard = card('Watch live: viewer limits', 'How many people can watch games at once. Firebase’s free plan allows 100 connections in total. Raise these after moving to the Blaze plan.');
+        var fields = el('div', { class: 'admin-fields' });
         function numberField(label, value, max) {
           var id = FF.UI.uid('f');
           var input = el('input', { id: id, type: 'number', class: 'input', min: 1, max: max, step: 1, value: String(value) });
-          watchCard.appendChild(el('div', { class: 'field' }, [el('label', { class: 'field__label', for: id }, label), input]));
+          fields.appendChild(el('div', { class: 'field' }, [el('label', { class: 'field__label', for: id }, label), input]));
           return input;
         }
         var perRoom = numberField('Viewers per room', lim.room, 1000);
         var perSite = numberField('Viewers across the site', lim.site, 100000);
+        watchCard.appendChild(fields);
         var limActs = el('div', { class: 'admin-actions' });
         limActs.appendChild(FF.UI.button('Save limits', { class: 'btn-primary', icon: 'check', onClick: function () {
           D().saveWatchLimits(perRoom.value, perSite.value).then(function () {
@@ -766,8 +739,64 @@ window.FF = window.FF || {};
         } }));
         watchCard.appendChild(limActs);
         box.appendChild(watchCard);
+      });
+    },
+
+    /* ================= Settings: Guests ================= */
+    guests: function (main) {
+      withSite(main, 'Guests', 'Guests play without an account. Each locked feature invites them to sign up free. Choose guest games on the Games page.', function (box, site, save) {
+        var guests = card('What guests can use');
+        [
+          { key: 'online', label: 'Play online with friends', desc: 'Create and join rooms.' },
+          { key: 'daily', label: 'Daily challenge', desc: 'The daily game and its leaderboard.' },
+          { key: 'challenge', label: 'Challenge a friend', desc: 'Send and accept score challenges.' },
+          { key: 'gameNight', label: 'Game night', desc: 'Tournaments of several games.' }
+        ].forEach(function (f) {
+          guests.appendChild(FF.UI.switchRow({
+            label: f.label, description: f.desc, checked: !!site.guest[f.key],
+            onChange: function (on) { site.guest[f.key] = on; save(); }
+          }));
+        });
+        var go = el('a', { class: 'btn btn-ghost btn-sm', href: '#games' });
+        go.appendChild(icon('game-controller'));
+        go.appendChild(FF.ui.span('', 'Choose guest games'));
+        guests.appendChild(el('div', { class: 'admin-actions' }, [go]));
+        box.appendChild(guests);
+      });
+    },
+
+    /* ================= Content: Daily & leaderboards ================= */
+    daily: function (main) {
+      withSite(main, 'Daily & leaderboards', 'The game of the day for everyone, and who gets celebrated on the boards. Choose which games the daily can pick on the Games page (Daily switch).', function (box, site) {
         if (FF.Leaderboards) box.appendChild(leaderboardCard(site));
-      }).catch(function (e) { failed(box, e); });
+      });
     }
   };
+
+  /* Loads the site settings, then lets a Settings page draw its cards. save() writes every
+     site setting back, so one page never drops what another page saved. */
+  function withSite(main, title, sub, build) {
+    if (title) main.appendChild(head(title, sub));
+    var box = el('div', { class: 'admin-stack' });
+    main.appendChild(box);
+    loading(box);
+    D().config().then(function (cfg) {
+      FF.ui.clear(box);
+      var site = Object.assign({ maintenance: false, announcement: '' }, cfg.site || {});
+      site.guest = Object.assign({}, FF.GameConfig.GUEST_FEATURES, site.guest || {});
+      var features = {};
+      FF.GameConfig.FEATURES.forEach(function (k) { features[k] = !(site.features && site.features[k] === false); });
+      site.features = features;
+      function save() {
+        var clean = { maintenance: !!site.maintenance, payments: !!site.payments, guest: site.guest, features: site.features };
+        // Keep the viewer limits and leaderboard settings (saved on their own).
+        if (site.watch) clean.watch = site.watch;
+        if (site.leaderboard) clean.leaderboard = site.leaderboard;
+        if (site.announcement) clean.announcement = site.announcement;
+        return D().saveSite(clean).then(function () { saved(); }, function () { saved(false); });
+      }
+      build(box, site, save);
+    }).catch(function (e) { failed(box, e); });
+  }
+  FF.AdminKit.withSite = withSite;
 })();
