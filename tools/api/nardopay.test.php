@@ -280,3 +280,76 @@ test('cron reads pending Nardopay sessions and credits the paid ones', function 
     eq('pending', $w['pay']->order($old)['status'], 'sessions older than a day are left');
     eq(0, $w['pay']->reconcileNardopay());
 });
+
+/** The whole API with Nardopay set up on the server. */
+function npRoutes(): array
+{
+    $np = new FakeNardopay();
+    $w = world(true, ['nardopay' => $np]);
+    $w['np'] = $np;
+    return $w;
+}
+
+test('catalog tells Zimbabwe Linkwa and others Nardopay once it is switched on', function () {
+    $w = npRoutes();
+    $pay = fn (?string $cc) => $w['routes']->handle(req('GET', '/catalog', ['headers' => $cc ? ['cf-ipcountry' => $cc] : []]))->body['pay'];
+    eq(['country' => 'KE', 'options' => ['linkwa'], 'default' => 'linkwa'], $pay('KE'), 'Nardopay is off at first');
+    PayRouting::saveSwitches($w['db'], ['nardopay' => true], 'boss');
+    eq(['country' => 'ZW', 'options' => ['linkwa'], 'default' => 'linkwa'], $pay('ZW'));
+    eq(['country' => 'KE', 'options' => ['nardopay', 'linkwa'], 'default' => 'nardopay'], $pay('KE'));
+    eq(['nardopay', 'linkwa'], $pay(null)['options']);
+    eq(['linkwa'], world()['routes']->handle(req('GET', '/catalog', ['headers' => ['cf-ipcountry' => 'KE']]))->body['pay']['options'], 'no Nardopay settings');
+    eq(true, count($w['routes']->handle(req('GET', '/catalog'))->body['items']) > 0, 'items still there');
+});
+test('checkout: the player\'s country decides; a hand-made request cannot get around it', function () {
+    $w = npRoutes();
+    PayRouting::saveSwitches($w['db'], ['nardopay' => true], 'boss');
+    $buy = fn (string $cc, array $body, string $sub = 'user1') => $w['routes']->handle(req('POST', '/checkout', [
+        'token' => idToken(['sub' => $sub, 'email' => 'p@example.com']), 'headers' => ['cf-ipcountry' => $cc], 'json' => $body,
+    ]));
+    $ke = $buy('KE', ['product' => 'plus_week']);
+    eq(200, $ke->status);
+    eq(true, str_starts_with($ke->body['checkoutUrl'], 'https://nardopay.test/'), 'Nardopay by default outside Zimbabwe');
+    eq(true, str_starts_with($buy('KE', ['product' => 'plus_week', 'provider' => 'linkwa'])->body['checkoutUrl'], 'https://sandbox.test/'), 'Linkwa if chosen');
+    eq(true, str_starts_with($buy('ZW', ['product' => 'plus_week'])->body['checkoutUrl'], 'https://sandbox.test/'), 'Linkwa in Zimbabwe');
+    $n = (int) $w['db']->one('SELECT COUNT(*) AS n FROM orders')['n'];
+    eq(403, $buy('ZW', ['product' => 'plus_week', 'provider' => 'nardopay'])->status);
+    eq(400, $buy('KE', ['product' => 'plus_week', 'provider' => 'paypal'])->status);
+    eq($n, (int) $w['db']->one('SELECT COUNT(*) AS n FROM orders')['n'], 'no order saved');
+    $w['rtdb']->data['admins/boss'] = true;
+    eq(200, $buy('ZW', ['product' => 'plus_week', 'provider' => 'nardopay'], 'boss')->status, 'admins may test Nardopay from Zimbabwe');
+});
+test('checkout: Nardopay switched off still works for admins; nothing on means unavailable', function () {
+    $w = npRoutes();
+    $w['rtdb']->data['admins/boss'] = true;
+    $buy = fn (string $sub, array $body) => $w['routes']->handle(req('POST', '/checkout', [
+        'token' => idToken(['sub' => $sub, 'email' => 'p@example.com']), 'headers' => ['cf-ipcountry' => 'KE'], 'json' => $body,
+    ]));
+    eq(403, $buy('user1', ['product' => 'plus_week', 'provider' => 'nardopay'])->status);
+    eq(200, $buy('boss', ['product' => 'plus_week', 'provider' => 'nardopay'])->status);
+    PayRouting::saveSwitches($w['db'], ['linkwa' => false], 'boss');
+    $off = $buy('user1', ['product' => 'plus_week']);
+    eq(503, $off->status);
+    eq('no-provider', $off->body['error']);
+});
+test('the Nardopay webhook route checks the X-NardoPay-Signature header', function () use ($alice) {
+    $w = npRoutes();
+    $o = $w['app']->payments()->checkout($alice, 'plus_week', null, null, 'nardopay')['order'];
+    $body = npEvent(['client_reference_id' => $o]);
+    eq(401, $w['routes']->handle(req('POST', '/nardopay/webhook', ['raw' => $body, 'headers' => ['x-nardopay-signature' => 'bad']]))->status);
+    eq(200, $w['routes']->handle(req('POST', '/nardopay/webhook', ['raw' => $body, 'headers' => ['x-nardopay-signature' => hash_hmac('sha256', $body, 'npsec')]]))->status);
+    eq('paid', $w['app']->payments()->order($o)['status']);
+});
+test('admin provider switches: admins only, and they say which providers the server has', function () {
+    $w = npRoutes();
+    $w['rtdb']->data['admins/boss'] = true;
+    eq(403, $w['routes']->handle(req('GET', '/admin/providers', ['token' => idToken()]))->status);
+    eq(403, $w['routes']->handle(req('POST', '/admin/providers', ['token' => idToken(), 'json' => ['nardopay' => true]]))->status);
+    $got = $w['routes']->handle(req('GET', '/admin/providers', ['token' => idToken(['sub' => 'boss'])]))->body;
+    eq(['switches' => ['linkwa' => true, 'nardopay' => false], 'configured' => ['linkwa' => true, 'nardopay' => true]], $got);
+    $saved = $w['routes']->handle(req('POST', '/admin/providers', ['token' => idToken(['sub' => 'boss']), 'json' => ['nardopay' => true]]))->body;
+    eq(['linkwa' => true, 'nardopay' => true], $saved['switches']);
+    $plain = world();
+    $plain['rtdb']->data['admins/boss'] = true;
+    eq(['linkwa' => true, 'nardopay' => false], $plain['routes']->handle(req('GET', '/admin/providers', ['token' => idToken(['sub' => 'boss'])]))->body['configured'], 'no Nardopay settings');
+});

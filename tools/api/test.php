@@ -167,7 +167,7 @@ class FakeGateway implements PaymentGateway
 }
 
 /* ---------- a test world ---------- */
-function world(bool $oldPrices = true): array
+function world(bool $oldPrices = true, array $overrides = []): array
 {
     $db = new Db('sqlite::memory:');
     $db->migrate();
@@ -183,12 +183,13 @@ function world(bool $oldPrices = true): array
         'cache_dir' => sys_get_temp_dir() . '/playmona-test-live-' . bin2hex(random_bytes(4)),
         'firebase' => ['project_id' => 'play-mona'],
         'linkwa' => ['signing_secret' => 'whsec'],
+        'nardopay' => ['signing_secret' => 'npsec'],
         'premium_games' => ['imposter' => ['name' => 'Imposter', 'cents' => 199]],
     ]);
     $key = testKey();
     $auth = new FirebaseAuth('play-mona', fn () => ['kid1' => $key['public']]);
     $photoDir = sys_get_temp_dir() . '/playmona-test-avatars-' . bin2hex(random_bytes(4));
-    $app = new App($config, ['db' => $db, 'rtdb' => $rtdb, 'gateway' => $gateway, 'auth' => $auth, 'photos' => new Photos($photoDir)]);
+    $app = new App($config, $overrides + ['db' => $db, 'rtdb' => $rtdb, 'gateway' => $gateway, 'auth' => $auth, 'photos' => new Photos($photoDir)]);
     return ['app' => $app, 'db' => $db, 'rtdb' => $rtdb, 'gw' => $gateway, 'routes' => new Routes($app), 'pay' => $app->payments(), 'store' => $app->store(), 'photoDir' => $photoDir];
 }
 
