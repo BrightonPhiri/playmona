@@ -47,6 +47,7 @@
   <script src="js/net/firebase-config.js"></script>
   <script src="js/net/firebaseTransport.js"></script>
   <script src="js/net/transport.js"></script>
+  <script src="js/featureSwitch.js"></script>
   <script src="js/watch/view.js"></script>
   <script src="js/watch/tv.js"></script>
   <script src="js/watch/list.js"></script>
@@ -55,7 +56,12 @@
     (function () {
       FF.Storage.init();
       if (FF.Theme) FF.Theme.init();
-      FF.WatchPage.start();
+      // Admins can switch Watch live off (admin portal, Site > Online features).
+      FF.FeatureSwitch.on('watch').then(function (on) {
+        if (on) { FF.WatchPage.start(); return; }
+        FF.FeatureSwitch.offMessage(document.getElementById('main'), 'wl-message', FF.t('watchOffTitle', 'Watch live is taking a break'),
+          FF.t('watchOffText', 'Watching games is not available right now. Please check back later.'));
+      });
     })();
   </script>
 </body>

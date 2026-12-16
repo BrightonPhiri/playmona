@@ -34,6 +34,11 @@ window.FF = window.FF || {};
   // Features a guest can use until the admin portal says otherwise.
   var GUEST_FEATURES = { online: false, daily: false, challenge: false, gameNight: false };
 
+  // Online features the admin portal can switch off for everyone (Site > Online features).
+  // All start on. Admins still see a switched-off feature, marked "Off for players", so they can test it.
+  // Keep in step with the config/site/features rule (database.rules.json, tools/gen-rules.js).
+  var FEATURES = ['rooms', 'liveMatch', 'celebrations', 'watch', 'daily', 'challenge', 'leaderboard'];
+
   // ranked: on the daily challenge and leaderboards (only games FF.Leaderboards.eligible allows).
   var GAME_DEFAULTS = { enabled: true, tier: 'free', freePlays: 3, badge: null, ranked: true };
 
@@ -58,6 +63,7 @@ window.FF = window.FF || {};
   FF.GameConfig = {
     GUEST_GAMES: GUEST_GAMES,
     GUEST_FEATURES: GUEST_FEATURES,
+    FEATURES: FEATURES,
     DAILY_DEFAULT: DAILY_DEFAULT,
 
     /* Fetch the latest switches. Resolves true when anything changed. */
@@ -100,12 +106,49 @@ window.FF = window.FF || {};
       var s = cached().site || {};
       var guest = {};
       for (var k in GUEST_FEATURES) guest[k] = s.guest && s.guest[k] != null ? !!s.guest[k] : GUEST_FEATURES[k];
+      var features = {};
+      FEATURES.forEach(function (k) { features[k] = !(s.features && s.features[k] === false); });
       var lb = s.leaderboard || {};
       var pinned = Array.isArray(lb.pinned) ? lb.pinned : Object.keys(lb.pinned || {}).sort().map(function (k) { return lb.pinned[k]; });
       return {
-        maintenance: !!s.maintenance, payments: !!s.payments, announcement: s.announcement || '', guest: guest,
+        maintenance: !!s.maintenance, payments: !!s.payments, announcement: s.announcement || '', guest: guest, features: features,
         leaderboard: { celebrateTop: typeof lb.celebrateTop === 'number' ? lb.celebrateTop : 20, pinned: pinned.filter(function (id) { return typeof id === 'string'; }) }
       };
+    }
+  };
+
+  /* Online features the admin portal switched on or off (see FEATURES above). */
+  FF.Features = {
+    // On for players (the admin switch). Unknown names count as on.
+    on: function (key) { return FF.GameConfig.site().features[key] !== false; },
+    isAdmin: function () { return !!(FF.Plus && FF.Plus.isAdmin && FF.Plus.isAdmin()); },
+    // Show it on this device: on for players, or an admin testing it.
+    shown: function (key) { return this.on(key) || this.isAdmin(); },
+    // Switched off, and this device only sees it because it is an admin's.
+    adminOnly: function (key) { return !this.on(key) && this.isAdmin(); },
+    // Any way to play with other people is showing (the Online tab).
+    anyOnline: function () {
+      var self = this;
+      return ['rooms', 'liveMatch', 'celebrations', 'watch', 'daily', 'challenge'].some(function (k) { return self.shown(k); });
+    },
+    // Run fn when the feature is showing; otherwise say it is not available.
+    gate: function (key, fn) {
+      if (this.shown(key)) return fn();
+      if (FF.UI && FF.UI.toast) FF.UI.toast(t('featureOff', 'That is not available right now.'));
+    },
+    /* A full page in place of a switched-off screen. */
+    offPanel: function () {
+      var box = FF.ui.el('section', { class: 'locked-panel' });
+      var ic = FF.ui.span('locked-panel__icon');
+      ic.appendChild(FF.Icons.icon('moon'));
+      box.appendChild(ic);
+      box.appendChild(FF.ui.el('h1', { class: 'page-title' }, t('featureOffTitle', 'Not available right now')));
+      box.appendChild(FF.ui.el('p', { class: 'page-sub' }, t('featureOffBody', 'This part of PlayMona is taking a break. There are plenty of games to play in the meantime.')));
+      var acts = FF.ui.div('btn-stack locked-panel__actions');
+      acts.appendChild(FF.UI.button(t('navGames', 'Games'), { class: 'btn-lg btn-primary', icon: 'game-controller', onClick: function () { FF.Nav.go('games'); } }));
+      acts.appendChild(FF.UI.button(t('navHome', 'Home'), { class: 'btn-lg', icon: 'house', onClick: function () { FF.Nav.go('home'); } }));
+      box.appendChild(acts);
+      return box;
     }
   };
 

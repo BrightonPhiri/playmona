@@ -45,6 +45,7 @@
   <script src="js/net/firebaseTransport.js"></script>
   <script src="js/net/transport.js"></script>
   <script src="js/net/api.js"></script>
+  <script src="js/featureSwitch.js"></script>
   <script src="js/data/assetManifest.js"></script>
   <script src="js/celebrate/common.js"></script>
   <script src="js/celebrate/pictureRush/rules.js"></script>
@@ -72,7 +73,12 @@
     (function () {
       FF.Storage.init();
       FF.safe(function () { FF.Audio.init(); });
-      FF.EventPage.start();
+      // Admins can switch Celebrations off (admin portal, Site > Online features).
+      FF.FeatureSwitch.on('celebrations').then(function (on) {
+        if (on) { FF.EventPage.start(); return; }
+        FF.FeatureSwitch.offMessage(document.getElementById('main'), 'ev-card', FF.t('celOffTitle', 'Celebrations are taking a break'),
+          FF.t('celOffText', 'This celebration page is not available right now. Please check back later.'));
+      });
     })();
   </script>
 </body>

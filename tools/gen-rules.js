@@ -83,6 +83,10 @@ const rules = {
         guest: {
           "$feature": { ".validate": "newData.isBoolean() && $feature.matches(/^(online|daily|challenge|gameNight)$/)" }
         },
+        // Online features switched on or off for everyone (FF.GameConfig.FEATURES).
+        features: {
+          "$feature": { ".validate": "newData.isBoolean() && $feature.matches(/^(rooms|liveMatch|celebrations|watch|daily|challenge|leaderboard)$/)" }
+        },
         // Viewer limits for watching (phase 3): per room and across the site.
         watch: {
           room: { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 1000" },

@@ -1153,7 +1153,17 @@ window.FF = window.FF || {};
 
   /* Home: compact cards for the daily challenge and challenges. */
   function homeCards() {
+    // Admin switches (Site > Online features): a switched-off card is left out.
+    var showDaily = !FF.Features || FF.Features.shown('daily');
+    var showChallenge = !FF.Features || FF.Features.shown('challenge');
+    if (!showDaily && !showChallenge) return document.createDocumentFragment();
     var wrap = FF.ui.el('section', { class: 'play-today', 'aria-label': t('playToday', 'Play today') });
+    if (showDaily) wrap.appendChild(dailyHomeCard());
+    if (showChallenge) wrap.appendChild(challengeHomeCard());
+    return wrap;
+  }
+
+  function dailyHomeCard() {
     var D = FF.Daily;
     var d = D.today();
     var daily = FF.ui.el('button', { type: 'button', class: 'today-card today-card--blue' });
@@ -1180,8 +1190,10 @@ window.FF = window.FF || {};
     }
     daily.appendChild(FF.ui.span('today-card__go', d ? t('dailyChallengesShort', 'Past days') : t('play', 'Play')));
     daily.addEventListener('click', function () { FF.Daily.openPicker(); });
-    wrap.appendChild(daily);
+    return daily;
+  }
 
+  function challengeHomeCard() {
     var ch = FF.ui.el('button', { type: 'button', class: 'today-card today-card--pink' });
     var ci = FF.ui.span('today-card__icon');
     ci.appendChild(icon('swords'));
@@ -1192,8 +1204,7 @@ window.FF = window.FF || {};
     ch.appendChild(ct);
     ch.appendChild(FF.ui.span('today-card__go', t('start', 'Start')));
     ch.addEventListener('click', function () { FF.Nav.go('challenges'); });
-    wrap.appendChild(ch);
-    return wrap;
+    return ch;
   }
 
   FF.Social = {

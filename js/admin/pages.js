@@ -647,7 +647,7 @@ window.FF = window.FF || {};
 
     /* ================= Site ================= */
     site: function (main) {
-      main.appendChild(head('Site', 'Messages to players, maintenance, and what guests can use.'));
+      main.appendChild(head('Site', 'Messages to players, maintenance, online features, and what guests can use.'));
       var box = el('div', { class: 'admin-stack' });
       main.appendChild(box);
       loading(box);
@@ -656,8 +656,11 @@ window.FF = window.FF || {};
         FF.ui.clear(box);
         var site = Object.assign({ maintenance: false, announcement: '' }, cfg.site || {});
         site.guest = Object.assign({}, FF.GameConfig.GUEST_FEATURES, site.guest || {});
+        var features = {};
+        FF.GameConfig.FEATURES.forEach(function (k) { features[k] = !(site.features && site.features[k] === false); });
+        site.features = features;
         function save() {
-          var clean = { maintenance: !!site.maintenance, payments: !!site.payments, guest: site.guest };
+          var clean = { maintenance: !!site.maintenance, payments: !!site.payments, guest: site.guest, features: site.features };
           // Keep the viewer limits and leaderboard settings (saved on their own below).
           if (site.watch) clean.watch = site.watch;
           if (site.leaderboard) clean.leaderboard = site.leaderboard;
@@ -700,6 +703,32 @@ window.FF = window.FF || {};
           onChange: function (on) { site.payments = on; save(); }
         }));
         box.appendChild(pay);
+
+        var feats = card('Online features', 'Switch a feature off to hide it from every player: its card, buttons and links go away. You still see it, marked \u201cOff for players\u201d, so you can test it. Players pick up a change the next time they open PlayMona or come back to it.');
+        [
+          { key: 'rooms', label: 'Play with friends', desc: 'Private rooms with a code, and room invite links.' },
+          { key: 'liveMatch', label: 'Live match', desc: 'Play with people who are online right now.' },
+          { key: 'celebrations', label: 'Celebrations', desc: 'Birthdays, weddings and other events, with the wall of love and TV screen.',
+            warn: 'Celebration links already shared (guest, TV and MC pages) will say it is not available until you turn it back on.' },
+          { key: 'watch', label: 'Watch live', desc: 'Watching public games being played, and watch links.' },
+          { key: 'daily', label: 'Daily challenge', desc: 'The game of the day and its leaderboard.' },
+          { key: 'challenge', label: 'Challenge a friend', desc: 'Sending and opening score challenges.' },
+          { key: 'leaderboard', label: 'Leaderboards', desc: 'The Leaderboard tab.' }
+        ].forEach(function (f) {
+          feats.appendChild(FF.UI.switchRow({
+            label: f.label, description: f.desc, checked: site.features[f.key] !== false,
+            onChange: function (on) {
+              if (on || !f.warn) { site.features[f.key] = on; save(); return; }
+              FF.UI.confirm({
+                title: 'Turn off ' + f.label + '?', body: f.warn,
+                confirmLabel: 'Turn off', danger: true,
+                onConfirm: function () { site.features[f.key] = false; save(); },
+                onCancel: function () { FF.AdminPages.site(FF.ui.clear(main)); }
+              });
+            }
+          }));
+        });
+        box.appendChild(feats);
 
         var guests = card('Guests', 'Guests play without an account. Each locked feature invites them to sign up free. Choose guest games on the Games page.');
         [
