@@ -54,6 +54,13 @@ try {
 } catch (Throwable $e) {
     fwrite(STDERR, 'Reconcile failed: ' . $e->getMessage() . "\n");
 }
+// Nardopay checkouts still pending: ask Nardopay about each (it has no statement).
+try {
+    $credited = $app->payments()->reconcileNardopay();
+    if ($credited) echo "Credited $credited Nardopay order(s).\n";
+} catch (Throwable $e) {
+    fwrite(STDERR, 'Nardopay check failed: ' . $e->getMessage() . "\n");
+}
 
 // Access that has not reached Firebase yet.
 try {

@@ -233,6 +233,11 @@
   .plus-plan .btn { grid-column: 1 / -1; margin-top: var(--sp-3); }
 }
 .plus-admin-note { color: var(--muted); font-size: var(--fs-sm); text-align: center; }
+/* How to pay: "Paying with Nardopay · Pay with Linkwa instead" above the plans. */
+.plus-pay { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); margin: 0 0 var(--sp-3); font-size: var(--fs-sm); color: var(--muted); }
+.plus-pay__now { font-weight: 700; color: var(--text); }
+.plus-pay__switch { padding: 0; border: 0; background: none; font: inherit; color: var(--accent); font-weight: 700; text-decoration: underline; cursor: pointer; text-align: left; }
+.plus-pay[hidden] { display: none; }
 
 /* ============ Upgrade to play (paywall) ============ */
 .upgrade { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--sp-2); }

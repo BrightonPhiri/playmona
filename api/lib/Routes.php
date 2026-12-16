@@ -38,6 +38,29 @@ class App
         ));
     }
 
+    /** Nardopay, or null when the server has no key for it (then it is never offered). */
+    public function nardopay(): ?NardopayGateway
+    {
+        if (array_key_exists('nardopay', $this->overrides)) return $this->overrides['nardopay'];
+        if (!array_key_exists('nardopay', $this->made)) {
+            $key = (string) $this->config->get('nardopay.api_key', '');
+            $this->made['nardopay'] = $key === '' ? null : new Nardopay(
+                (string) ($this->config->get('nardopay.api_base') ?: Nardopay::DEFAULT_BASE),
+                $key
+            );
+        }
+        return $this->made['nardopay'];
+    }
+
+    /** Which providers the server has settings for. */
+    public function configuredProviders(): array
+    {
+        return [
+            'linkwa' => isset($this->overrides['gateway']) || (string) $this->config->get('linkwa.api_key', '') !== '',
+            'nardopay' => $this->nardopay() !== null,
+        ];
+    }
+
     public function catalog(): Catalog
     {
         return $this->make('catalog', fn () => new Catalog(
@@ -153,7 +176,8 @@ class App
     {
         return $this->make('payments', fn () => new Payments(
             $this->db(), $this->store(), $this->catalog(), $this->gateway(),
-            (string) $this->config->require('site_url')
+            (string) $this->config->require('site_url'),
+            $this->nardopay()
         ));
     }
 }
@@ -181,13 +205,16 @@ class Routes
         $p = $req->path;
 
         if ($m === 'GET' && $p === '/health') return $this->health();
-        if ($m === 'GET' && $p === '/catalog') return $this->publicCatalog();
+        if ($m === 'GET' && $p === '/catalog') return $this->publicCatalog($req);
         if ($m === 'POST' && $p === '/checkout') return $this->checkout($req);
         if ($m === 'GET' && $p === '/checkout/return') return $this->checkoutReturn($req);
         if ($m === 'GET' && preg_match('#^/orders/([A-Za-z0-9_]+)$#', $p, $mm)) return $this->order($req, $mm[1]);
         if ($m === 'GET' && preg_match('#^/orders/([A-Za-z0-9_]+)/invoice$#', $p, $mm)) return $this->invoicePdf($req, $mm[1]);
         if ($m === 'GET' && $p === '/me') return $this->me($req);
         if ($m === 'POST' && $p === '/linkwa/webhook') return $this->webhook($req);
+        if ($m === 'POST' && $p === '/nardopay/webhook') return $this->nardopayWebhook($req);
+        if ($m === 'GET' && $p === '/admin/providers') return $this->adminProviders($req);
+        if ($m === 'POST' && $p === '/admin/providers') return $this->adminSaveProviders($req);
         if ($m === 'POST' && $p === '/admin/grant') return $this->adminGrant($req);
         if ($m === 'GET' && $p === '/admin/access') return $this->adminAccess($req);
         if ($m === 'POST' && $p === '/admin/revoke') return $this->adminRevoke($req);
@@ -236,8 +263,8 @@ class Routes
         return $user;
     }
 
-    /** What is on sale, for the Plus page. Pictures as full addresses so they work anywhere. */
-    private function publicCatalog(): Response
+    /** What is on sale, for the Plus page, and how this player may pay. Pictures as full addresses so they work anywhere. */
+    private function publicCatalog(Request $req): Response
     {
         $site = (string) $this->app->config->require('site_url');
         $items = [];
@@ -246,7 +273,7 @@ class Routes
             $item['imageUrl'] = Catalog::imageUrl($item['image'] ?? null, $site);
             $items[] = $item;
         }
-        return Response::json(['items' => $items]);
+        return Response::json(['items' => $items, 'pay' => $this->payOptions($req, false)]);
     }
 
     /** Every Plus plan, on sale or not, for the admin portal. */
@@ -275,8 +302,61 @@ class Routes
     private function checkout(Request $req): Response
     {
         $user = $this->user($req);
-        $product = (string) ($req->json()['product'] ?? '');
-        return Response::json($this->app->payments()->checkout($user, $product, $this->origin($req), $this->displayName($user)));
+        $body = $req->json();
+        $product = (string) ($body['product'] ?? '');
+        $pay = $this->payOptions($req, false);
+        $provider = isset($body['provider']) ? (string) $body['provider'] : $pay['default'];
+        if ($provider !== null && !in_array($provider, PayRouting::PROVIDERS, true)) {
+            throw new HttpError(400, 'That way of paying is not available.', 'provider');
+        }
+        // Admins may use any provider the server has (to test Nardopay from Zimbabwe).
+        if ($provider === null || !in_array($provider, $pay['options'], true)) {
+            $isAdmin = $this->app->rtdb()->get('admins/' . $user->uid) === true;
+            $asAdmin = $isAdmin ? $this->payOptions($req, true) : $pay;
+            if ($provider === null) $provider = $asAdmin['default'];
+            if ($provider === null) throw new HttpError(503, 'Payments are not available right now. Please try again soon.', 'no-provider');
+            if (!in_array($provider, $asAdmin['options'], true)) {
+                throw new HttpError(403, 'That way of paying is not available where you are.', 'provider');
+            }
+        }
+        return Response::json($this->app->payments()->checkout($user, $product, $this->origin($req), $this->displayName($user), $provider));
+    }
+
+    /** The providers this request may use, from Cloudflare's country (see PayRouting). */
+    private function payOptions(Request $req, bool $isAdmin): array
+    {
+        return PayRouting::options(
+            $req->header('cf-ipcountry'),
+            $isAdmin,
+            PayRouting::loadSwitches($this->app->db()),
+            $this->app->configuredProviders()
+        );
+    }
+
+    private function nardopayWebhook(Request $req): Response
+    {
+        $status = $this->app->payments()->nardopayWebhook(
+            $req->rawBody,
+            $req->header('x-nardopay-signature'),
+            (string) $this->app->config->get('nardopay.signing_secret', '')
+        );
+        return Response::json(['ok' => $status === 200], $status);
+    }
+
+    private function adminProviders(Request $req): Response
+    {
+        $this->admin($req);
+        return Response::json([
+            'switches' => PayRouting::loadSwitches($this->app->db()),
+            'configured' => $this->app->configuredProviders(),
+        ]);
+    }
+
+    private function adminSaveProviders(Request $req): Response
+    {
+        $admin = $this->admin($req);
+        PayRouting::saveSwitches($this->app->db(), $req->json(), $admin->uid);
+        return $this->adminProviders($req);
     }
 
     /** The player's PlayMona display name, for their invoices. */
@@ -312,7 +392,8 @@ class Routes
 
     private function checkoutReturn(Request $req): Response
     {
-        $order = (string) ($req->query['order'] ?? '');
+        // Only the order id itself: a provider may tack its own "?…" onto our return address.
+        $order = preg_match('/o_[a-f0-9]{24}/', (string) ($req->query['order'] ?? ''), $om) ? $om[0] : '';
         $outcome = $this->app->payments()->confirmReturn(
             $order,
             (string) ($req->query['short_url'] ?? ''),
