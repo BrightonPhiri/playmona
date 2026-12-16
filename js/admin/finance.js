@@ -1,9 +1,9 @@
 /* ============================================================
    PLAYMONA — admin/finance.js
-   - The Finances page: money taken through Linkwa and Nardopay, with
-     test (sandbox) payments kept apart from real ones, every order,
-     the payment providers (on or off) and the Plus plans (price, on
-     sale, best value badge, picture).
+   - The Money pages: Overview (money taken through Linkwa and
+     Nardopay, test payments kept apart from real ones), Orders,
+     Plus plans (price, on sale, best value badge, picture) and
+     Payments (providers on or off, showing Plus to players).
    - The Premium window (from Players or an order): give Plus or a
      game, remove what an admin gave, and on your own account
      remove everything so payments can be tested again.
@@ -67,17 +67,21 @@ window.FF = window.FF || {};
     }).catch(function () { premiumGames = []; return premiumGames; });
   }
 
-  /* ================= Finances page ================= */
-  function finance(main) {
-    var resetBtn = FF.UI.button('Reset my premium', { class: 'btn-sm btn-ghost', icon: 'restart', onClick: function () { Premium.resetOwn(); } });
-    main.appendChild(head('Finances', 'Money taken through Linkwa and Nardopay. Test payments (Linkwa sandbox) are kept apart from real money.', resetBtn));
-    if (!B().available() || FF.AdminData.mode() !== 'firebase') { serverMissing(main); return; }
+  function serverReady() { return B().available() && FF.AdminData.mode() === 'firebase'; }
 
-    main.appendChild(el('div', { class: 'admin-tools' }, [FF.UI.segmented({
-      label: 'Which payments', value: state.mode,
+  // Real money or the Linkwa sandbox: shared by the Overview and Orders pages.
+  function modeSwitch() {
+    return FF.UI.segmented({
+      label: 'Which payments', value: state.mode, compact: true,
       options: [{ label: 'Real money', value: 'live', icon: 'check-circle' }, { label: 'Test payments', value: 'sandbox', icon: 'info' }],
-      onChange: function (v) { state.mode = v; state.page = 1; finance(FF.ui.clear(main)); }
-    })]));
+      onChange: function (v) { state.mode = v; state.page = 1; FF.Admin.reload(); }
+    });
+  }
+
+  /* ================= Money: Overview ================= */
+  function finance(main) {
+    main.appendChild(head('Money', 'Money taken through Linkwa and Nardopay. Test payments (Linkwa sandbox) are kept apart from real money.', serverReady() ? modeSwitch() : null));
+    if (!serverReady()) { serverMissing(main); return; }
 
     var top = el('div', { class: 'admin-stack' });
     main.appendChild(top);
@@ -140,12 +144,14 @@ window.FF = window.FF || {};
       }
       top.appendChild(prod);
     }).catch(function (e) { failed(top, e); });
+  }
 
-    main.appendChild(providersCard());
-    main.appendChild(plansCard());
-
-    // Orders
-    var ordersCard = K().card('Orders', 'Every checkout. Open one to see its invoice.');
+  /* ================= Money: Orders ================= */
+  function orders(main) {
+    main.appendChild(head('Orders', 'Every checkout. Open one to see its invoice.', serverReady() ? modeSwitch() : null));
+    if (!serverReady()) { serverMissing(main); return; }
+    loadCatalog();
+    var ordersCard = el('section', { class: 'admin-card' });
     var tools = el('div', { class: 'admin-tools' });
     var search = el('input', { class: 'input', type: 'search', placeholder: 'Search orders', 'aria-label': 'Search orders by invoice, order, name or email', title: 'Invoice number, order, name or email', value: state.q });
     tools.appendChild(search);
@@ -534,7 +540,38 @@ window.FF = window.FF || {};
     }
   };
 
+  /* ================= Money: Plus plans ================= */
+  function plans(main) {
+    main.appendChild(head('Plus plans', 'What players can buy on the Plus page.'));
+    if (!serverReady()) { serverMissing(main); return; }
+    main.appendChild(plansCard());
+  }
+
+  /* ================= Money: Payments (providers, showing Plus, testing) ================= */
+  function providers(main) {
+    var resetBtn = FF.UI.button('Reset my premium', { class: 'btn-sm btn-ghost', icon: 'restart', onClick: function () { Premium.resetOwn(); } });
+    main.appendChild(head('Payments', 'Who can pay, and with what. Admins always see the Plus page and both providers, so you can test before players can.', serverReady() ? resetBtn : null));
+    var stack = el('div', { class: 'admin-stack' });
+    main.appendChild(stack);
+    K().withSite(stack, null, null, function (box, site, save) {
+      var pay = K().card('PlayMona Plus for players', 'Plus and paid games, through Linkwa (Zimbabwe) and Nardopay (everywhere else). Prices and pictures are under Plus plans.');
+      pay.appendChild(FF.UI.switchRow({
+        label: 'Show PlayMona Plus to players',
+        description: 'Adds PlayMona Plus to every account menu. Turn on once live payments are set up on the server.',
+        checked: !!site.payments,
+        onChange: function (on) { site.payments = on; save(); }
+      }));
+      box.appendChild(pay);
+      if (serverReady()) box.appendChild(providersCard());
+      else serverMissing(box);
+    });
+  }
+
   FF.AdminPages = FF.AdminPages || {};
   FF.AdminPages.finance = finance;
+  FF.AdminPages.orders = orders;
+  FF.AdminPages.plans = plans;
+  FF.AdminPages.providers = providers;
+  FF.AdminFinance = { loadCatalog: loadCatalog, openOrder: function (o) { openOrder(o); }, serverReady: serverReady };
   FF.AdminPremium = Premium;
 })();
