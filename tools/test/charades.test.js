@@ -9,7 +9,8 @@ const { loadFF, test, assert, assertEqual, ROOT } = require('./harness');
 const RULES = ['js/core.js', 'js/charades/rules.js'];
 let cached = null;
 const app = () => cached || (cached = loadFF(RULES));
-const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+// Windows checkouts get CRLF line endings; the source-shape checks below expect plain \n.
+const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\r\n/g, '\n');
 const json = (x) => JSON.stringify(x);
 
 function seeded(seed) {

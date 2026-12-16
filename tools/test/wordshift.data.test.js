@@ -64,7 +64,7 @@ test('wordshift data: the server copies match the phone bank', function () {
   const json = JSON.parse(fs.readFileSync(path.join(ROOT, 'api/data/wordshift-puzzles.json'), 'utf8'));
   assertEqual(json.puzzles.length, P.length);
   assertEqual(JSON.stringify(json.puzzles[7]), JSON.stringify(P[7]));
-  const words = new Set(fs.readFileSync(path.join(ROOT, 'api/data/wordshift-words.txt'), 'utf8').split('\n'));
+  const words = new Set(fs.readFileSync(path.join(ROOT, 'api/data/wordshift-words.txt'), 'utf8').split(/\r?\n/));   // CRLF on Windows checkouts
   P.forEach(function (p) { assert(words.has(p.s) && words.has(p.t), p.id + ' words missing on the server'); });
   const { FF } = world();
   assert(words.has('sing') && words.has('bear'), 'common words');
