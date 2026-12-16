@@ -32,14 +32,31 @@ return [
         'signing_secret' => '',
     ],
 
-    // Nardopay: players outside Zimbabwe (see api/lib/PayRouting.php). Leave api_key empty to
-    // switch it off. There is no sandbox: every key takes real money. Set the Nardopay account
-    // currency to USD first, or checkouts are refused (prices are in the account currency).
+    // Nardopay: what players outside Zimbabwe pay with (Zimbabwe keeps Linkwa; see
+    // api/lib/PayRouting.php). There is no sandbox: every key takes real money.
+    //
+    // Setting it up:
+    //   1. Nardopay dashboard: set your account (profile) currency to USD. Nardopay prices links
+    //      in the account currency (KES if none is set), so with any other currency checkouts
+    //      are refused and Finances shows why.
+    //   2. Dashboard > Developer Tools > API Keys: create a key and paste it into api_key. It is
+    //      shown only once, so copy it straight away.
+    //   3. Dashboard > Developer Tools > Webhooks: set the webhook URL to
+    //      https://playmona.com/api/nardopay/webhook and paste the signing secret into
+    //      signing_secret. (The secret is not the API key.)
+    //   4. Admin > Finances > Payment providers: Nardopay shows as set up. Test it with one real
+    //      purchase as an admin, then switch it on for players.
+    //
+    // Leave api_key empty and Nardopay is never offered (Linkwa only). Filled in, it looks like:
+    //   'nardopay' => [
+    //       'api_base' => 'https://mczqwqsvumfsneoknlep.supabase.co/functions/v1',
+    //       'api_key' => '<the API key from step 2>',
+    //       'signing_secret' => '<the signing secret from step 3>',
+    //   ],
     'nardopay' => [
+        // Nardopay's API address (from its docs). Only change it if Nardopay announces a new one.
         'api_base' => 'https://mczqwqsvumfsneoknlep.supabase.co/functions/v1',
-        // Dashboard > Developer Tools > API Keys.
         'api_key' => '',
-        // Developer Tools > Webhooks (webhook URL: https://playmona.com/api/nardopay/webhook).
         'signing_secret' => '',
     ],
 
