@@ -32,6 +32,17 @@ return [
         'signing_secret' => '',
     ],
 
+    // Nardopay: players outside Zimbabwe (see api/lib/PayRouting.php). Leave api_key empty to
+    // switch it off. There is no sandbox: every key takes real money. Set the Nardopay account
+    // currency to USD first, or checkouts are refused (prices are in the account currency).
+    'nardopay' => [
+        'api_base' => 'https://mczqwqsvumfsneoknlep.supabase.co/functions/v1',
+        // Dashboard > Developer Tools > API Keys.
+        'api_key' => '',
+        // Developer Tools > Webhooks (webhook URL: https://playmona.com/api/nardopay/webhook).
+        'signing_secret' => '',
+    ],
+
     // Who the invoices are from. address and tax_id are optional (leave them out to hide them).
     'business' => [
         'name' => 'PlayMona',

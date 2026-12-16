@@ -1099,6 +1099,7 @@ test('live: the routes answer /live and /live/<code>', function () {
     eq(404, $w['routes']->handle(req('GET', '/live/ZZZZZZZZ'))->status);
 });
 
+require __DIR__ . '/nardopay.test.php';
 require __DIR__ . '/crew.test.php';
 require __DIR__ . '/imposters.test.php';
 require __DIR__ . '/wordflow.test.php';
