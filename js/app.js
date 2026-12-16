@@ -63,6 +63,11 @@ window.FF = window.FF || {};
   function t(key, fallback, vars) { return FF.t(key, fallback, vars); }
   function icon(key, fallback) { return FF.Icons.icon(key, fallback); }
   function onlineEnabled() { return !!(FF.Net && FF.Net.configured && FF.Net.configured()); }
+  // An online feature the admin portal has not switched off (admins see them all). See FF.Features.
+  function shown(key) { return !FF.Features || FF.Features.shown(key); }
+  // Rooms or Live match is on: games can be played on different devices.
+  function playsOnline() { return onlineEnabled() && (shown('rooms') || shown('liveMatch')); }
+  function anyOnline() { return onlineEnabled() && (!FF.Features || FF.Features.anyOnline()); }
   // A room screen (join form, lobby, countdown...) is showing: background
   // updates must not redraw the Online page over it.
   function roomScreenShowing() {
@@ -81,6 +86,8 @@ window.FF = window.FF || {};
   // Screens a guest may be locked out of (see FF.Access, js/gameConfig.js).
   // A friend's challenge link (the 'challenge' view) opens for guests too: playing it is free.
   var VIEW_FEATURE = { daily: 'daily', challenges: 'challenge', gamenight: 'gameNight' };
+  // Screens behind an admin on/off switch (Site > Online features in the admin portal).
+  var VIEW_SWITCH = { daily: 'daily', challenges: 'challenge', challenge: 'challenge', celebrations: 'celebrations', celebrationNew: 'celebrations', celebration: 'celebrations', celebrationGame: 'celebrations', leaderboard: 'leaderboard' };
   // Which main destination a view belongs to (for nav highlighting).
   var NAV_OF = { home: 'home', gamenight: 'home', games: 'games', online: 'online', daily: 'online', challenges: 'online', challenge: 'online', celebrations: 'online', celebrationNew: 'online', celebration: 'online', celebrationGame: 'online', leaderboard: 'leaderboard', plus: 'profile', profile: 'profile', settings: 'profile', credits: 'profile', about: 'profile' };
   // The phone's bottom bar shows this many buttons; with more sections it shows one fewer plus "More".
@@ -168,6 +175,7 @@ window.FF = window.FF || {};
           this._configHooked = true;
           // New switches from the admin portal: redraw, unless a game is running.
           FF.GameConfig.onChange(function () {
+            FF.App._fillNav();
             if (!FF.App._started || (FF.GameFlow && FF.GameFlow.current) || roomScreenShowing()) return;
             FF.App.render(FF.App._currentView || 'home', FF.App._currentParams || {});
           });
@@ -237,7 +245,9 @@ window.FF = window.FF || {};
       var challengeCode = FF.Challenge && FF.Challenge.codeFromUrl();
       if (challengeCode) { FF.Challenge.openCode(challengeCode); return; }
       var joinCode = (FF.Room && FF.Room.codeFromUrl) ? FF.Room.codeFromUrl() : null;
-      if (joinCode && onlineEnabled()) {
+      if (joinCode && onlineEnabled() && !shown('rooms')) {
+        FF.UI.toast(t('featureOff', 'That is not available right now.'));
+      } else if (joinCode && onlineEnabled()) {
         FF.Nav.go('online');
         var root = this.root();
         // Straight into the room (the join form only if this device has no name yet).
@@ -456,8 +466,8 @@ window.FF = window.FF || {};
         { view: 'home', icon: 'house', label: t('navHome', 'Home') },
         { view: 'games', icon: 'game-controller', label: t('navGames', 'Games') }
       ];
-      if (onlineEnabled()) items.push({ view: 'online', icon: 'wifi', label: t('navOnline', 'Online') });
-      items.push({ view: 'leaderboard', icon: 'trophy', label: t('navLeaderboard', 'Leaderboard') });
+      if (anyOnline()) items.push({ view: 'online', icon: 'wifi', label: t('navOnline', 'Online') });
+      if (shown('leaderboard')) items.push({ view: 'leaderboard', icon: 'trophy', label: t('navLeaderboard', 'Leaderboard') });
       items.push({ view: 'profile', icon: 'user', label: t('navProfile', 'Profile') });
       return items;
     },
@@ -478,6 +488,45 @@ window.FF = window.FF || {};
       });
       sheet = FF.UI.sheet({ title: t('more', 'More'), body: body });
       return sheet;
+    },
+
+    /* The section buttons (top bar and phone tab bar). Drawn again when the admin
+       switches change which sections show (Site > Online features). */
+    _fillNav: function () {
+      var self = this, topnav = this._topnav, tabbar = this._tabbar;
+      if (!topnav || !tabbar) return;
+      var key = this.navItems().map(function (i) { return i.view; }).join(' ');
+      if (key === this._navKey) return;
+      this._navKey = key;
+      FF.ui.clear(topnav);
+      FF.ui.clear(tabbar);
+      var items = this.navItems();
+      var inBar = items.length > TABBAR_MAX ? items.slice(0, TABBAR_MAX - 1) : items;
+      var rest = items.slice(inBar.length);
+      function tabButton(view, iconKey, label, onClick) {
+        var b = FF.ui.el('button', { type: 'button', class: 'tabbar__item', dataset: { view: view }, onclick: onClick });
+        var ic = FF.ui.span('tabbar__icon');
+        ic.appendChild(icon(iconKey));
+        b.appendChild(ic);
+        b.appendChild(FF.ui.span('tabbar__label', label));
+        return b;
+      }
+      items.forEach(function (item) {
+        var a = FF.ui.el('button', { type: 'button', class: 'topnav__link', dataset: { view: item.view }, onclick: function () { self._navTo(item.view); } });
+        a.appendChild(icon(item.icon));
+        a.appendChild(FF.ui.span('', item.label));
+        topnav.appendChild(a);
+      });
+      inBar.forEach(function (item) {
+        tabbar.appendChild(tabButton(item.view, item.icon, item.label, function () { self._navTo(item.view); }));
+      });
+      if (rest.length) {
+        var more = tabButton('more', 'squares-four', t('more', 'More'), function () { self.openMoreNav(rest); });
+        more.setAttribute('aria-haspopup', 'dialog');
+        more.dataset.more = rest.map(function (i) { return i.view; }).join(' ');
+        tabbar.appendChild(more);
+      }
+      this._syncNav();
     },
 
     buildShell: function () {
@@ -514,32 +563,10 @@ window.FF = window.FF || {};
 
       var topnav = FF.ui.el('nav', { class: 'topnav', 'aria-label': t('mainNav', 'Main') });
       var tabbar = FF.ui.el('nav', { class: 'tabbar', 'aria-label': t('mainNav', 'Main') });
-      var items = this.navItems();
-      var inBar = items.length > TABBAR_MAX ? items.slice(0, TABBAR_MAX - 1) : items;
-      var rest = items.slice(inBar.length);
-      function tabButton(view, iconKey, label, onClick) {
-        var b = FF.ui.el('button', { type: 'button', class: 'tabbar__item', dataset: { view: view }, onclick: onClick });
-        var ic = FF.ui.span('tabbar__icon');
-        ic.appendChild(icon(iconKey));
-        b.appendChild(ic);
-        b.appendChild(FF.ui.span('tabbar__label', label));
-        return b;
-      }
-      items.forEach(function (item) {
-        var a = FF.ui.el('button', { type: 'button', class: 'topnav__link', dataset: { view: item.view }, onclick: function () { self._navTo(item.view); } });
-        a.appendChild(icon(item.icon));
-        a.appendChild(FF.ui.span('', item.label));
-        topnav.appendChild(a);
-      });
-      inBar.forEach(function (item) {
-        tabbar.appendChild(tabButton(item.view, item.icon, item.label, function () { self._navTo(item.view); }));
-      });
-      if (rest.length) {
-        var more = tabButton('more', 'squares-four', t('more', 'More'), function () { self.openMoreNav(rest); });
-        more.setAttribute('aria-haspopup', 'dialog');
-        more.dataset.more = rest.map(function (i) { return i.view; }).join(' ');
-        tabbar.appendChild(more);
-      }
+      this._topnav = topnav;
+      this._tabbar = tabbar;
+      this._navKey = null;
+      this._fillNav();
       header.appendChild(topnav);
 
       var tools = FF.ui.div('topbar__tools');
@@ -765,7 +792,7 @@ window.FF = window.FF || {};
         params = Object.assign({}, alias.params, params);
         view = alias.view;
       }
-      if (view === 'online' && !onlineEnabled()) view = 'home';
+      if (view === 'online' && !anyOnline()) view = 'home';
       this._currentView = view;
       this._currentParams = params;
       this._rememberView(view, params);
@@ -774,8 +801,11 @@ window.FF = window.FF || {};
       FF.ui.clear(main);
       var site = FF.GameConfig ? FF.GameConfig.site() : {};
       var feature = VIEW_FEATURE[view];
+      var switchKey = VIEW_SWITCH[view];
       if (site.maintenance) {
         main.appendChild(FF.App.maintenancePanel());
+      } else if (switchKey && !shown(switchKey)) {
+        main.appendChild(FF.Features.offPanel());
       } else if (feature && FF.Access && !FF.Access.canUse(feature)) {
         main.appendChild(FF.Access.lockedPanel(feature));
       } else {
@@ -783,6 +813,7 @@ window.FF = window.FF || {};
         var renderer = this.views[view] || this.views.home;
         FF.safe(function () { renderer.call(FF.App, main, FF.App._currentParams); });
       }
+      this._fillNav();
       this._syncNav();
       var heading = main.querySelector('h1');
       document.title = (view === 'home' || !heading) ? FF.Brand.name + ' — ' + t('titleTag', 'Games for everyone') : heading.textContent + ' · ' + FF.Brand.name;
@@ -865,7 +896,7 @@ window.FF = window.FF || {};
       var minutes = (def.duration || 5);
       var label = def.name + '. ' + cat.name + '. ' +
         t('playersCount', '{n} players', { n: FF.App.playersLabel(def) }) + '. ' +
-        t('minutesCount', '{n} minutes', { n: minutes }) + (isOnlineGame(def.id) && onlineEnabled() ? '. ' + t('playsOnline', 'Plays online') : '');
+        t('minutesCount', '{n} minutes', { n: minutes }) + (isOnlineGame(def.id) && playsOnline() ? '. ' + t('playsOnline', 'Plays online') : '');
       var link = FF.ui.el('button', {
         type: 'button', class: 'gcard__link', 'aria-label': label,
         onclick: function () { FF.Audio.play('select'); if (opts.onPlay) opts.onPlay(def); else FF.GameFlow.launch(def.id); }
@@ -935,7 +966,7 @@ window.FF = window.FF || {};
         nb.appendChild(document.createTextNode(flag === 'hot' ? t('hotBadge', 'Hot') : t('newBadge', 'New')));
         badges.appendChild(nb);
       }
-      if (isOnlineGame(def.id) && onlineEnabled()) {
+      if (isOnlineGame(def.id) && playsOnline()) {
         var bd = FF.ui.span('badge badge--online');
         bd.appendChild(icon('wifi'));
         bd.appendChild(document.createTextNode(t('online', 'Online')));
@@ -1106,7 +1137,7 @@ window.FF = window.FF || {};
         ],
         onChange: function (v) { l.diff = v; onChange(); }
       })));
-      if (onlineEnabled()) {
+      if (playsOnline()) {
         body.appendChild(FF.UI.switchRow({
           label: t('onlineReady', 'Plays online'),
           description: t('onlineReadyDesc', 'Games you can play together on different devices.'),
@@ -1156,7 +1187,7 @@ window.FF = window.FF || {};
         var actions = FF.ui.div('home-hero__actions');
         actions.appendChild(FF.UI.button(t('quickPlay', 'Quick play'), { class: 'btn-lg btn-primary', icon: 'play', onClick: function () { FF.App.quickPlay(); } }));
         actions.appendChild(FF.UI.button(t('gameNight', 'Game night'), { class: 'btn-glass', icon: 'trophy', onClick: function () { FF.Nav.go('gamenight'); } }));
-        if (onlineEnabled()) {
+        if (anyOnline()) {
           actions.appendChild(FF.UI.button(t('playOnline', 'Play online'), { class: 'btn-glass', icon: 'wifi', onClick: function () { FF.Nav.go('online'); } }));
         } else {
           actions.appendChild(FF.UI.button(t('quickRound', 'Quick round'), { class: 'btn-glass', icon: 'lightning', onClick: function () { FF.App.quickRound(); } }));
@@ -1195,7 +1226,7 @@ window.FF = window.FF || {};
         var quickRail = FF.App.rail(t('quickGames', 'Quick games'), quick);
         if (quickRail) main.appendChild(quickRail);
 
-        if (onlineEnabled()) {
+        if (onlineEnabled() && shown('rooms')) {
           var online = onlineIds().map(FF.Games.get).filter(Boolean).slice(0, 10);
           var onlineRail = FF.App.rail(t('playOnlineRail', 'Play on different devices'), online, {
             action: FF.ui.el('button', { type: 'button', class: 'link-btn', onclick: function () { FF.Nav.go('online'); } }, t('startRoom', 'Start a room'))

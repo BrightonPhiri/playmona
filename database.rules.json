@@ -60,6 +60,11 @@
             ".validate": "newData.isBoolean() && $feature.matches(/^(online|daily|challenge|gameNight)$/)"
           }
         },
+        "features": {
+          "$feature": {
+            ".validate": "newData.isBoolean() && $feature.matches(/^(rooms|liveMatch|celebrations|watch|daily|challenge|leaderboard)$/)"
+          }
+        },
         "watch": {
           "room": {
             ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 1000"

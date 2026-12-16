@@ -462,13 +462,21 @@ window.FF = window.FF || {};
 
       var grid = FF.ui.el('ul', { class: 'mode-grid' });
       function card(o) {
+        // Admin switches (Site > Online features): players never see a switched-off card;
+        // admins do, marked, so they can still test it.
+        var hidden = false;
+        if (o.feature && FF.Features) {
+          if (!FF.Features.shown(o.feature)) return;
+          hidden = FF.Features.adminOnly(o.feature);
+        }
         var li = FF.ui.el('li', { class: 'mode-card-item' });
         var b = FF.ui.el('button', { type: 'button', class: 'mode-card mode-card--' + o.tone, 'aria-describedby': o.id + '-desc' });
         var top = FF.ui.div('mode-card__top');
         var ic = FF.ui.span('mode-card__icon');
         ic.appendChild(FF.Icons.icon(o.icon));
         top.appendChild(ic);
-        if (o.soon) top.appendChild(FF.ui.span('mode-card__soon', t('comingSoon', 'Coming soon')));
+        if (hidden) top.appendChild(FF.ui.span('mode-card__soon', t('offForPlayers', 'Off for players')));
+        else if (o.soon) top.appendChild(FF.ui.span('mode-card__soon', t('comingSoon', 'Coming soon')));
         else if (o.badge) top.appendChild(FF.ui.span('mode-card__badge', o.badge));
         else if (o.cast) top.appendChild(o.cast);
         b.appendChild(top);
@@ -485,13 +493,13 @@ window.FF = window.FF || {};
       ['nia', 'fox', 'kenji', 'unicorn'].forEach(function (id) { cast.appendChild(FF.Avatars.img(id, 'mode-card__ava')); });
 
       card({
-        id: 'mode-friends', tone: 'blue', icon: 'users', cast: cast,
+        id: 'mode-friends', tone: 'blue', icon: 'users', cast: cast, feature: 'rooms',
         title: t('playWithFriends', 'Play with friends'),
         desc: t('playWithFriendsDesc', 'Make a private room and share the code. Everyone plays at the same time on their own phone.'),
         onClick: function () { FF.Access.gate('online', function () { self.showFriends(main); }); }
       });
       card({
-        id: 'mode-celebrations', tone: 'gold', icon: 'confetti',
+        id: 'mode-celebrations', tone: 'gold', icon: 'confetti', feature: 'celebrations',
         badge: t('new', 'New'),
         title: t('celebrations', 'Celebrations'),
         desc: t('celebrationsCardDesc', 'Birthdays, weddings, graduations: team games with your own photos, a wall of love and live scores on the TV.'),
@@ -499,7 +507,7 @@ window.FF = window.FF || {};
         onClick: function () { FF.Nav.go('celebrations'); }
       });
       card({
-        id: 'mode-watch', tone: 'teal', icon: 'eye',
+        id: 'mode-watch', tone: 'teal', icon: 'eye', feature: 'watch',
         title: t('watchLive', 'Watch live'),
         desc: t('watchLiveDesc', 'Watch public games being played right now.'),
         // Open to everyone, guests included.
@@ -507,20 +515,20 @@ window.FF = window.FF || {};
       });
       var daily = FF.Daily && FF.Daily.today();
       card({
-        id: 'mode-daily', tone: 'purple', icon: 'calendar',
+        id: 'mode-daily', tone: 'purple', icon: 'calendar', feature: 'daily',
         badge: daily ? t('doneToday', 'Done today') : t('newToday', 'New today'),
         title: t('dailyChallenge', 'Daily challenge'),
         desc: t('dailyCardDesc', '10 questions, the same for everyone. One try a day, with a daily leaderboard.'),
         onClick: function () { FF.Access.gate('daily', function () { FF.Nav.go('daily'); }); }
       });
       card({
-        id: 'mode-challenge', tone: 'pink', icon: 'swords',
+        id: 'mode-challenge', tone: 'pink', icon: 'swords', feature: 'challenge',
         title: t('challengeFriend', 'Challenge a friend'),
         desc: t('challengeCardDesc', 'Set a score and send a link. Your friend plays the same questions whenever they like.'),
         onClick: function () { FF.Access.gate('challenge', function () { FF.Nav.go('challenges'); }); }
       });
       card({
-        id: 'mode-match', tone: 'green', icon: 'globe',
+        id: 'mode-match', tone: 'green', icon: 'globe', feature: 'liveMatch',
         title: t('liveMatch', 'Live match'),
         desc: t('liveMatchDesc', 'Play a live game with people who are online right now. Pick a game, or take any.'),
         onClick: function () { FF.Access.gate('online', function () { self.showLiveMatch(main); }); }

@@ -142,4 +142,11 @@
     // Give the page a moment before sliding the banner in.
     setTimeout(update, 1500);
   })();
+
+  /* ---------- Watch live switched off (admin portal, Site > Online features) ---------- */
+  if (window.FF && FF.FeatureSwitch) {
+    FF.FeatureSwitch.on('watch').then(function (on) {
+      if (!on) $$('a[href="watch"]').forEach(function (a) { a.style.display = 'none'; });
+    });
+  }
 })();

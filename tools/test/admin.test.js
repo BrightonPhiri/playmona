@@ -270,3 +270,47 @@ test('game config: the Daily switch defaults to the Studio games and is saved by
     ['config/games/mapChallenge', { enabled: true }]
   ]);
 });
+
+/* ---------- Online features switched on or off for everyone (Site > Online features) ---------- */
+test('features: every online feature starts on; one switched off is hidden from players, not admins', function () {
+  const FF = boot();
+  FF.GameConfig.FEATURES.forEach(function (k) { assertEqual(FF.Features.on(k), true, k + ' starts on'); });
+  FF.GameConfig._set({ games: {}, site: { features: { celebrations: false, watch: true } } });
+  assertEqual(FF.GameConfig.site().features.celebrations, false);
+  assertEqual(FF.Features.on('celebrations'), false);
+  assertEqual(FF.Features.shown('celebrations'), false, 'players never see it');
+  assertEqual(FF.Features.shown('watch'), true);
+  assertEqual(FF.Features.on('somethingNew'), true, 'unknown names count as on');
+  FF.Plus = { isAdmin: function () { return true; } };
+  assertEqual(FF.Features.shown('celebrations'), true, 'admins still see it, to test it');
+  assertEqual(FF.Features.adminOnly('celebrations'), true);
+  assertEqual(FF.Features.adminOnly('watch'), false);
+});
+
+test('features: the Online tab goes when every way to play together is off', function () {
+  const FF = boot();
+  const off = {};
+  ['rooms', 'liveMatch', 'celebrations', 'watch', 'daily', 'challenge'].forEach(function (k) { off[k] = false; });
+  FF.GameConfig._set({ games: {}, site: { features: off } });
+  assertEqual(FF.Features.anyOnline(), false);
+  off.watch = true;
+  FF.GameConfig._set({ games: {}, site: { features: off } });
+  assertEqual(FF.Features.anyOnline(), true);
+});
+
+test('rules: config/site/features takes booleans for the known features only', function () {
+  const rule = RULES.config.site.features.$feature['.validate'];
+  const names = /\^\(([^)]*)\)\$/.exec(rule)[1].split('|').sort();
+  const FF = boot();
+  assertEqual(names, FF.GameConfig.FEATURES.slice().sort(), 'rule names match FF.GameConfig.FEATURES');
+  assert(/newData\.isBoolean\(\)/.test(rule));
+  const gen = fs.readFileSync(path.join(__dirname, '..', 'gen-rules.js'), 'utf8');
+  assert(gen.indexOf(rule) !== -1, 'gen-rules.js has the same rule');
+});
+
+test('admin: the Site page saves the online feature switches with the rest of the site settings', function () {
+  const pages = fs.readFileSync(path.join(__dirname, '..', '..', 'js/admin/pages.js'), 'utf8');
+  assert(/features: site\.features/.test(pages), 'save() keeps the switches');
+  const FF = boot();
+  FF.GameConfig.FEATURES.forEach(function (k) { assert(pages.indexOf("key: '" + k + "'") !== -1, k + ' has a switch'); });
+});
