@@ -58,9 +58,16 @@ window.FF = window.FF || {};
       FF.Auth && FF.Auth.mode() === 'firebase' && !FF.Auth.isGuest();
   }
 
+  // Right after a page load (e.g. coming back from the payment page) Firebase has not
+  // restored the sign-in yet and currentUser is null: wait for it, as billing.js does.
   function idToken() {
     return FF.Net.ensureFirebase().then(function (firebase) {
-      var u = firebase.auth().currentUser;
+      var auth = firebase.auth();
+      if (auth.currentUser) return auth.currentUser;
+      return new Promise(function (resolve) {
+        var off = auth.onAuthStateChanged(function (u) { off(); resolve(u); });
+      });
+    }).then(function (u) {
       if (!u || u.isAnonymous) throw new Error(t('payNeedsSignIn', 'Please sign in again to buy.'));
       return u.getIdToken();
     });
