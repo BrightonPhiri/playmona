@@ -48,6 +48,12 @@ class Payments
         }
         $product = $this->catalog->find($productId);
         if (!$product || !$product['enabled']) throw new HttpError(404, 'That item is not for sale.', 'no-product');
+        if ($product['kind'] === 'plus') {
+            $current = $this->store->currentPlusDays($user->uid);
+            if ($current > 0 && (int) $product['days'] <= $current) {
+                throw new HttpError(409, 'Your Plus plan is still running. Choose a longer plan to upgrade: its time is added on top.', 'plus-active');
+            }
+        }
 
         $recent = $this->db->one('SELECT COUNT(*) AS n FROM orders WHERE uid = ? AND created_at > ?', [$user->uid, nowMs() - 3600000]);
         if ((int) $recent['n'] >= self::MAX_ORDERS_PER_HOUR) {

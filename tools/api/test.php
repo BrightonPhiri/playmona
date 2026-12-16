@@ -602,12 +602,12 @@ test('paid orders get gap-free invoice numbers, with test and live kept apart', 
     eq("TEST-$y-000002", $b['invoice_no']);
     eq('sandbox', $a['mode']);
     $w['gw']->mode = 'live';
-    $c = buy($w, $alice, 'plus_week');
+    $c = buy($w, $alice, 'plus_year');   // Plus is upgrade-only while it runs
     eq("PM-$y-000001", $c['invoice_no']);
     eq('live', $c['mode']);
     $w['pay']->confirmReturn($a['id'], $a['short_url'], 'ref-' . $a['id']);   // again: same number
     eq("TEST-$y-000001", $w['pay']->order($a['id'])['invoice_no']);
-    $pending = $w['pay']->checkout($alice, 'plus_week')['order'];
+    $pending = $w['pay']->checkout($alice, 'game_imposter')['order'];
     eq(null, $w['pay']->order($pending)['invoice_no']);
 });
 test('older orders get their mode and invoice numbers filled in once', function () use ($alice) {
@@ -1101,6 +1101,7 @@ test('live: the routes answer /live and /live/<code>', function () {
 });
 
 require __DIR__ . '/nardopay.test.php';
+require __DIR__ . '/plusUpgrade.test.php';
 require __DIR__ . '/crew.test.php';
 require __DIR__ . '/imposters.test.php';
 require __DIR__ . '/wordflow.test.php';

@@ -27,6 +27,25 @@ class Store
     }
 
     /**
+     * The days of the longest Plus plan bought in the stretch of Plus running now (0 when
+     * Plus is off, or when it only runs on admin gifts). Plus is upgrade-only while it runs:
+     * checkout refuses a plan this long or shorter. Replays the grants the way recompute does.
+     */
+    public function currentPlusDays(string $uid, ?int $now = null): int
+    {
+        $now ??= nowMs();
+        $until = 0;
+        $longest = 0;
+        foreach ($this->db->all("SELECT days, source, created_at FROM grants WHERE uid = ? AND kind = 'plus' AND revoked_at IS NULL ORDER BY created_at, id", [$uid]) as $g) {
+            $at = (int) $g['created_at'];
+            if ($at > $until) $longest = 0;   // Plus had run out: a new stretch starts
+            $until = max($until, $at) + (int) $g['days'] * 86400000;
+            if ($g['source'] === 'purchase') $longest = max($longest, (int) $g['days']);
+        }
+        return $until > $now ? $longest : 0;
+    }
+
+    /**
      * Records a purchase or gift of Plus days or a game. Must run inside a transaction
      * (Payments::markPaid and the admin grant both do). Plus time stacks.
      * Returns the new grant's id.

@@ -230,6 +230,15 @@ window.FF = window.FF || {};
       if (PROVIDERS.indexOf(id) !== -1) FF.Storage.set('payProvider', id);
     },
 
+    /* Plus is upgrade-only while it runs. planDays is the length of the plan bought in the
+       stretch of Plus running now (from /api/me; 0 = none). Returns 'buy', 'active',
+       'shorter' (greyed out) or 'upgrade'. The server refuses the same rule (409). */
+    planState: function (p, planDays) {
+      if (!(planDays > 0)) return 'buy';
+      if (p.days === planDays) return 'active';
+      return p.days < planDays ? 'shorter' : 'upgrade';
+    },
+
     providerName: providerName,
     providerMethods: providerMethods,
 
@@ -355,6 +364,9 @@ window.FF = window.FF || {};
         head.appendChild(txt);
         main.appendChild(head);
 
+        // The plan running now (upgrade-only), from /api/me. 0 until it answers.
+        var planDays = 0;
+
         // Status
         var status = FF.ui.el('section', { class: 'social-card plus-status', 'aria-live': 'polite' });
         main.appendChild(status);
@@ -372,7 +384,9 @@ window.FF = window.FF || {};
           } else if (on) {
             var days = Math.ceil((access.plusUntil - Date.now()) / 86400000);
             words.appendChild(FF.ui.el('strong', {}, t('plusActive', 'Plus is on')));
-            words.appendChild(FF.ui.el('span', {}, t('plusUntil', 'Until {date} ({n} days left). Buying again adds more time.', { date: dateText(access.plusUntil), n: days })));
+            words.appendChild(FF.ui.el('span', {}, planDays > 0
+              ? t('plusUntilUpgrade', 'Until {date} ({n} days left). Upgrade to a longer plan to add its time on top.', { date: dateText(access.plusUntil), n: days })
+              : t('plusUntil', 'Until {date} ({n} days left). Buying again adds more time.', { date: dateText(access.plusUntil), n: days })));
           } else {
             words.appendChild(FF.ui.el('strong', {}, t('plusOff', 'You do not have Plus yet')));
             words.appendChild(FF.ui.el('span', {}, t('plusOffSub', 'Choose how long you want it below.')));
@@ -424,9 +438,13 @@ window.FF = window.FF || {};
           var life = FF.Plus.isLifetime();
           plansHead.hidden = life;
           grid.hidden = life;
+          var running = FF.Plus.hasPlus() ? planDays : 0;
           plans.forEach(function (p) {
-            var card = FF.ui.el('section', { class: 'plus-plan' + (p.best ? ' plus-plan--best' : '') + (p.lifetime ? ' plus-plan--lifetime' : '') });
-            if (p.best) card.appendChild(FF.ui.span('plus-plan__badge', t('bestValue', 'Best value')));
+            var state = FF.Plus.planState(p, running);
+            var card = FF.ui.el('section', { class: 'plus-plan' + (p.best ? ' plus-plan--best' : '') + (p.lifetime ? ' plus-plan--lifetime' : '') +
+              (state === 'active' ? ' plus-plan--active' : '') + (state === 'shorter' ? ' is-locked' : '') });
+            if (state === 'active') card.appendChild(FF.ui.span('plus-plan__badge plus-plan__badge--active', t('planActive', 'Active')));
+            else if (p.best && state !== 'shorter') card.appendChild(FF.ui.span('plus-plan__badge', t('bestValue', 'Best value')));
             if (p.imageUrl || p.image) {
               var img = FF.ui.el('img', { class: 'plus-plan__img', src: p.imageUrl || p.image, alt: '', loading: 'lazy', decoding: 'async', width: 800, height: 800 });
               img.addEventListener('error', function () { img.remove(); });
@@ -434,18 +452,39 @@ window.FF = window.FF || {};
             }
             card.appendChild(FF.ui.el('h2', { class: 'plus-plan__name' }, planLabel(p)));
             card.appendChild(FF.ui.el('p', { class: 'plus-plan__price' }, money(p.cents)));
-            card.appendChild(FF.ui.el('p', { class: 'plus-plan__note' }, planNote(p)));
-            var btn = FF.UI.button(t('buyFor', 'Buy for {price}', { price: money(p.cents) }), {
-              class: 'btn-primary btn-block',
-              onClick: function () { FF.Plus.buy(p.id, btn); }
-            });
-            card.appendChild(btn);
+            card.appendChild(FF.ui.el('p', { class: 'plus-plan__note' }, state === 'active'
+              ? t('planActiveNote', 'Yours until {date}', { date: dateText(access.plusUntil) })
+              : planNote(p)));
+            if (state === 'active' || state === 'shorter') {
+              var label = state === 'active'
+                ? t('planActiveBtn', 'Active plan')
+                : t('planIncluded', 'Included in your plan');
+              var off = FF.UI.button(label, { class: 'btn-block', icon: state === 'active' ? 'check-circle' : null });
+              off.disabled = true;
+              card.appendChild(off);
+            } else {
+              var btn = FF.UI.button(state === 'upgrade'
+                ? t('upgradeFor', 'Upgrade for {price}', { price: money(p.cents) })
+                : t('buyFor', 'Buy for {price}', { price: money(p.cents) }), {
+                class: 'btn-primary btn-block',
+                onClick: function () { FF.Plus.buy(p.id, btn); }
+              });
+              card.appendChild(btn);
+            }
             grid.appendChild(card);
           });
         }
         var shownPlans = PLANS;
         drawPlans(shownPlans);
         FF.Plus.payChoice().then(function (pay) { if (payLine.isConnected) drawPay(pay); });
+        if (online()) {
+          FF.Plus.me().then(function (data) {
+            planDays = Number(data && data.plusPlanDays) || 0;
+            if (!grid.isConnected || !planDays) return;
+            drawStatus();
+            drawPlans(shownPlans);
+          }).catch(function () {});
+        }
         loadPlans().then(function (plans) {
           if (!grid.isConnected || plans === PLANS) return;
           shownPlans = plans;
