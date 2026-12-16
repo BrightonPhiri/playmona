@@ -3,6 +3,15 @@ declare(strict_types=1);
 
 namespace PlayMona;
 
+/** Nardopay answered with an error status (e.g. 404 LINK_NOT_FOUND, 409 LINK_INACTIVE). */
+class NardopayError extends \RuntimeException
+{
+    public function __construct(public readonly int $status, string $message)
+    {
+        parent::__construct($message);
+    }
+}
+
 /** What the payment code needs from Nardopay. The tests swap in a fake. */
 interface NardopayGateway
 {
@@ -91,7 +100,7 @@ class Nardopay implements NardopayGateway
         );
         if ($status < 200 || $status >= 300 || !is_array($data)) {
             $message = is_array($data) ? trim(($data['error'] ?? '') . ' ' . ($data['message'] ?? '')) : '';
-            throw new \RuntimeException("Nardopay $method " . strtok($path, '?') . " failed ($status) $message");
+            throw new NardopayError($status, "Nardopay $method " . strtok($path, '?') . " failed ($status) $message");
         }
         return $data;
     }

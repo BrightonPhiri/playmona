@@ -110,6 +110,7 @@ class FakeNardopay implements PlayMona\NardopayGateway
     public array $links = [];      // link_code => [product, cents, webhook, image]
     public array $sessions = [];   // cs id => reply (plus what was sent)
     public bool $down = false;
+    public array $deadLinks = [];   // link_code => HTTP status Nardopay answers with
     private int $n = 0;
 
     public function createLink(array $product, int $cents, string $currency, string $webhookUrl, ?string $imageUrl): array
@@ -123,6 +124,7 @@ class FakeNardopay implements PlayMona\NardopayGateway
     public function createSession(string $linkCode, array $order, string $email, ?string $name, string $successUrl, string $cancelUrl): array
     {
         if ($this->down) throw new RuntimeException('nardopay down');
+        if (isset($this->deadLinks[$linkCode])) throw new PlayMona\NardopayError($this->deadLinks[$linkCode], 'LINK_INACTIVE');
         $id = 'cs_' . (++$this->n);
         $this->sessions[$id] = ['id' => $id, 'status' => 'open', 'link_code' => $linkCode, 'client_reference_id' => $order['id'],
             'sent' => compact('email', 'name', 'successUrl', 'cancelUrl')];
@@ -220,7 +222,7 @@ test('nardopay return page: an expired session is failed, Nardopay down is pendi
     $w['np']->down = false;
     $w['np']->sessions['cs_2']['status'] = 'expired';
     eq('failed', $w['pay']->confirmReturn($o, '', ''));
-    eq('pending', $w['pay']->order($o)['status']);
+    eq('failed', $w['pay']->order($o)['status']);
 });
 test('nardopay webhook: bad signature 401, good one credits once', function () use ($alice) {
     $w = npWorld();
@@ -352,4 +354,53 @@ test('admin provider switches: admins only, and they say which providers the ser
     $plain = world();
     $plain['rtdb']->data['admins/boss'] = true;
     eq(['linkwa' => true, 'nardopay' => false], $plain['routes']->handle(req('GET', '/admin/providers', ['token' => idToken(['sub' => 'boss'])]))->body['configured'], 'no Nardopay settings');
+});
+
+echo "\nNardopay review fixes\n";
+
+test('a session with a transaction but a failed status is not paid', function () use ($alice) {
+    $w = npWorld();
+    $o = $w['pay']->checkout($alice, 'plus_week', null, null, 'nardopay')['order'];
+    $w['np']->sessions['cs_2']['transaction_id'] = 'tx-declined';
+    $w['np']->sessions['cs_2']['status'] = 'failed';
+    eq('failed', $w['pay']->confirmReturn($o, '', ''));
+    eq(0, (int) $w['db']->one('SELECT COUNT(*) AS n FROM grants')['n']);
+    $w['np']->sessions['cs_2']['status'] = 'completed';
+    $w['np']->sessions['cs_2']['currency'] = 'KES';
+    eq('failed', $w['pay']->confirmReturn($o, '', ''), 'a currency alone is checked too');
+    eq(0, (int) $w['db']->one('SELECT COUNT(*) AS n FROM grants')['n']);
+});
+test('expired checkouts are marked failed and the cron only reads recent ones', function () use ($alice) {
+    $w = npWorld();
+    $a = $w['pay']->checkout($alice, 'plus_week', null, null, 'nardopay')['order'];
+    $b = $w['pay']->checkout($alice, 'plus_week', null, null, 'nardopay')['order'];
+    $w['db']->run('UPDATE orders SET created_at = ? WHERE id = ?', [PlayMona\nowMs() - 600000, $a]);
+    $w['db']->run('UPDATE orders SET created_at = ? WHERE id = ?', [PlayMona\nowMs() - 4 * 3600000, $b]);
+    $w['np']->sessions['cs_2']['status'] = 'expired';
+    $w['np']->pay('cs_3', 'tx-late');
+    eq(0, $w['pay']->reconcileNardopay());
+    eq('failed', $w['pay']->order($a)['status']);
+    eq('EXPIRED', $w['pay']->order($a)['last_status']);
+    eq('pending', $w['pay']->order($b)['status'], 'older than a session can live: left to the webhook');
+    $body = npEvent(['client_reference_id' => $a, 'checkout_session_id' => 'cs_2', 'transaction_id' => 'tx-a']);
+    eq(200, $w['pay']->nardopayWebhook($body, hash_hmac('sha256', $body, 'npsec'), 'npsec'));
+    eq('paid', $w['pay']->order($a)['status'], 'a late webhook still credits a failed order');
+});
+test('a Nardopay link deactivated in the dashboard is replaced once', function () use ($alice) {
+    $w = npWorld();
+    $w['pay']->checkout($alice, 'plus_week', null, null, 'nardopay');
+    $w['np']->deadLinks['L1'] = 409;
+    $out = $w['pay']->checkout($alice, 'plus_week', null, null, 'nardopay');
+    eq(2, count($w['np']->links), 'a new link was made');
+    eq(true, str_contains($out['checkoutUrl'], '/p/L'), $out['checkoutUrl']);
+    $w['pay']->checkout($alice, 'plus_week', null, null, 'nardopay');
+    eq(2, count($w['np']->links), 'and kept');
+    $w['np']->down = true;
+    throwsHttp(502, fn () => $w['pay']->checkout($alice, 'plus_week', null, null, 'nardopay'));
+});
+test('the return page finds the order when the provider adds its own query', function () {
+    $w = npRoutes();
+    $o = 'o_' . str_repeat('a', 24);
+    $res = $w['routes']->handle(req('GET', '/checkout/return', ['query' => ['order' => $o . '?session_id=cs_1']]));
+    eq('/play?payment=failed&order=' . $o, $res->location);
 });

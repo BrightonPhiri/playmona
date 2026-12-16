@@ -12,7 +12,9 @@ namespace PlayMona;
  */
 class Payments
 {
-    private const PAID = ['PAID', 'COMPLETED', 'SUCCESS', 'SUCCESSFUL'];
+    private const PAID = ['PAID', 'COMPLETED', 'COMPLETE', 'SUCCESS', 'SUCCESSFUL'];
+    /** Nardopay sessions last two hours; the cron stops asking an hour after that. */
+    private const NARDOPAY_CHECK_MS = 3 * 3600000;
     private const FAILED = ['FAILED', 'CANCELLED', 'CANCELED', 'EXPIRED', 'DECLINED'];
     private const MAX_ORDERS_PER_HOUR = 10;
     /** Settings row with the reusable Nardopay link for each product, price and currency. */
@@ -77,8 +79,16 @@ class Payments
         $imageUrl = Catalog::imageUrl($product['image'] ?? null, $this->siteUrl);
         try {
             if ($provider === 'nardopay') {
-                $code = $this->nardopayLink($product + ['id' => $productId], $order['amount_cents'], $order['currency'], $imageUrl);
-                $session = $this->nardopay->createSession($code, $order, (string) $user->email, $name !== '' ? $name : null, $returnUrl, $base . '/play');
+                $item = $product + ['id' => $productId];
+                $open = fn (string $code) => $this->nardopay->createSession($code, $order, (string) $user->email, $name !== '' ? $name : null, $returnUrl, $base . '/play');
+                try {
+                    $session = $open($this->nardopayLink($item, $order['amount_cents'], $order['currency'], $imageUrl));
+                } catch (NardopayError $e) {
+                    // The saved link was deleted or switched off in the Nardopay dashboard: make a new one, once.
+                    if (!in_array($e->status, [404, 409], true)) throw $e;
+                    $this->forgetNardopayLink($item['id'], $order['amount_cents'], $order['currency']);
+                    $session = $open($this->nardopayLink($item, $order['amount_cents'], $order['currency'], $imageUrl));
+                }
                 $link = ['link_id' => $session['id'], 'short_url' => null, 'checkout_url' => $session['url']];
             } else {
                 $link = $this->gateway->createLink($order, $product['name'], $returnUrl, $imageUrl);
@@ -223,8 +233,8 @@ class Payments
     }
 
     /**
-     * Cron: asks Nardopay about checkouts still pending (made over a minute ago, less than a
-     * day ago; sessions last two hours). Returns how many were credited.
+     * Cron: asks Nardopay about checkouts still pending (made over a minute ago, and no older
+     * than a session can live). Returns how many were credited.
      */
     public function reconcileNardopay(int $max = 40): int
     {
@@ -232,7 +242,7 @@ class Payments
         $now = nowMs();
         $pending = $this->db->all(
             "SELECT * FROM orders WHERE status = 'pending' AND provider = 'nardopay' AND link_id IS NOT NULL AND created_at > ? AND created_at < ? ORDER BY created_at DESC LIMIT " . max(1, $max),
-            [$now - 86400000, $now - 60000]
+            [$now - self::NARDOPAY_CHECK_MS, $now - 60000]
         );
         $credited = 0;
         foreach ($pending as $order) {
@@ -253,12 +263,21 @@ class Payments
         }
         $state = strtoupper((string) ($session['status'] ?? ''));
         $tx = (string) ($session['transaction_id'] ?? '');
-        if ($tx === '') {
+        if (in_array($state, self::FAILED, true)) {
+            // Expired or failed: stop asking. A late webhook can still credit it (markPaid takes any unpaid order).
+            $this->db->run("UPDATE orders SET status = 'failed', last_status = ? WHERE id = ? AND status = 'pending'", [substr($state, 0, 32), $order['id']]);
+            $this->log($order['id'], $via, $state, $session);
+            return 'failed';
+        }
+        // Paid needs a transaction, and a paid status when Nardopay gives one.
+        if ($tx === '' || ($state !== '' && !in_array($state, self::PAID, true))) {
             if ($via === 'return') $this->log($order['id'], $via, $state ?: 'unknown', $session);
-            return in_array($state, self::FAILED, true) ? 'failed' : 'pending';
+            return 'pending';
         }
         // The price comes from our own link; check it anyway when Nardopay says it.
-        if (isset($session['amount']) && !$this->amountMatches($order, $session['amount'], $session['currency'] ?? $order['currency'])) {
+        $currency = $session['currency'] ?? $order['currency'];
+        if (strtoupper((string) $currency) !== strtoupper((string) $order['currency'])
+            || (isset($session['amount']) && !$this->amountMatches($order, $session['amount'], $currency))) {
             $this->log($order['id'], $via, 'amount-mismatch', $session);
             return 'failed';
         }
@@ -273,7 +292,7 @@ class Payments
      */
     private function nardopayLink(array $product, int $cents, string $currency, ?string $imageUrl): string
     {
-        $key = $product['id'] . '|' . $cents . '|' . $currency;
+        $key = self::nardopayKey((string) $product['id'], $cents, $currency);
         $row = $this->db->one('SELECT value FROM settings WHERE name = ?', [self::NARDOPAY_LINKS]);
         $links = $row ? (json_decode((string) $row['value'], true) ?: []) : [];
         if (!empty($links[$key])) return (string) $links[$key];
@@ -290,6 +309,23 @@ class Payments
             else $db->run('INSERT INTO settings (name, value, updated_at) VALUES (?, ?, ?)', [self::NARDOPAY_LINKS, json_encode($all), nowMs()]);
         });
         return $link['link_code'];
+    }
+
+    private static function nardopayKey(string $productId, int $cents, string $currency): string
+    {
+        return $productId . '|' . $cents . '|' . $currency;
+    }
+
+    private function forgetNardopayLink(string $productId, int $cents, string $currency): void
+    {
+        $key = self::nardopayKey($productId, $cents, $currency);
+        $this->db->transaction(function (Db $db) use ($key) {
+            $row = $db->one('SELECT value FROM settings WHERE name = ?' . $db->forUpdate(), [self::NARDOPAY_LINKS]);
+            if (!$row) return;
+            $all = json_decode((string) $row['value'], true) ?: [];
+            unset($all[$key]);
+            $db->run('UPDATE settings SET value = ?, updated_at = ? WHERE name = ?', [json_encode((object) $all), nowMs(), self::NARDOPAY_LINKS]);
+        });
     }
 
     /** Marks the order paid and grants what was bought, once. Returns true if this call did it. */

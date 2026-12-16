@@ -392,7 +392,8 @@ class Routes
 
     private function checkoutReturn(Request $req): Response
     {
-        $order = (string) ($req->query['order'] ?? '');
+        // Only the order id itself: a provider may tack its own "?…" onto our return address.
+        $order = preg_match('/o_[a-f0-9]{24}/', (string) ($req->query['order'] ?? ''), $om) ? $om[0] : '';
         $outcome = $this->app->payments()->confirmReturn(
             $order,
             (string) ($req->query['short_url'] ?? ''),
