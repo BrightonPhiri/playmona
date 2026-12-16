@@ -3,10 +3,13 @@
    PlayMona Plus and paid games.
 
    - What the player owns comes from Firebase /entitlements/<uid>.
-     Only the server writes it (api/, after a Linkwa payment or an
-     admin grant), so the app can read it but never change it.
-   - Buying: POST /api/checkout -> Linkwa checkout page -> back to
-     /play?payment=paid|pending|failed&order=... -> a toast here.
+     Only the server writes it (api/, after a payment or an admin
+     grant), so the app can read it but never change it.
+   - Buying: POST /api/checkout -> Linkwa or Nardopay checkout page ->
+     back to /play?payment=paid|pending|failed&order=... -> a toast here.
+   - Which provider: the server says what this player may use (by
+     country: Zimbabwe = Linkwa, elsewhere Nardopay first, Linkwa
+     allowed) in /api/catalog's "pay"; the choice is remembered.
    - The Plus page is shown to admins, and to everyone once the
      admin portal's Site > Payments switch is on.
    ============================================================ */
@@ -20,7 +23,7 @@ window.FF = window.FF || {};
     return String(f).replace(/\{(\w+)\}/g, function (m, n) { return v && v[n] != null ? v[n] : m; });
   };
 
-  // Linkwa sends the player back to /play?payment=…&order=…, and app.js clears the
+  // The provider sends the player back to /play?payment=…&order=…, and app.js clears the
   // address when it starts, so read it now while the script loads.
   var returned = (function () {
     var q = (typeof location !== 'undefined' && location.search) || '';
@@ -141,6 +144,20 @@ window.FF = window.FF || {};
     return t('plusPerWeek', 'About {price} a week', { price: money(Math.round(p.cents / (p.days / 7))) });
   }
 
+  var PROVIDERS = ['linkwa', 'nardopay'];
+  var payInfo = null;   // the server's { country, options, default } for this player
+
+  function providerName(id) { return id === 'nardopay' ? 'Nardopay' : 'Linkwa'; }
+  function providerMethods(id) {
+    return id === 'nardopay'
+      ? t('payNardopayMethods', 'card, mobile money or bank transfer, depending on your country')
+      : t('payLinkwaMethods', 'EcoCash, InnBucks, OneMoney, Omari, SmileCash, Visa or Mastercard');
+  }
+
+  function providerShort(id) {
+    return id === 'nardopay' ? t('payNardopayShort', 'cards and mobile money') : t('payLinkwaShort', 'EcoCash, InnBucks and more');
+  }
+
   // Everything on sale, from the server. Resolves null when it cannot answer.
   var catalogPromise = null;
   function loadCatalog() {
@@ -150,6 +167,7 @@ window.FF = window.FF || {};
         return r.json();
       }).then(function (data) {
         var items = data.items || [];
+        payInfo = data.pay || null;
         if (FF.Billing) {
           var names = {};
           items.forEach(function (it) { names[it.id] = it.name; });
@@ -188,6 +206,31 @@ window.FF = window.FF || {};
     isAdmin: function () { return isAdmin; },
     money: money,
 
+    /* The providers this player may choose and the one to use. pay is the server's
+       answer ({ options, default }); admins may also test the other one. With no
+       answer, chosen is null and the server picks. */
+    pickProvider: function (pay, admin) {
+      var options = pay && pay.options ? pay.options.slice() : [];
+      if (admin && options.length) {
+        PROVIDERS.forEach(function (p) { if (options.indexOf(p) === -1) options.push(p); });
+      }
+      var saved = FF.Storage.get('payProvider', null);
+      var chosen = options.indexOf(saved) !== -1 ? saved : ((pay && options.indexOf(pay.default) !== -1) ? pay.default : (options[0] || null));
+      return { options: options, chosen: chosen };
+    },
+
+    setProvider: function (id) {
+      if (PROVIDERS.indexOf(id) !== -1) FF.Storage.set('payProvider', id);
+    },
+
+    providerName: providerName,
+    providerMethods: providerMethods,
+
+    // Resolves pickProvider() for the signed-in player, once the catalog has answered.
+    payChoice: function () {
+      return loadCatalog().then(function () { return FF.Plus.pickProvider(payInfo, isAdmin); });
+    },
+
     // The pay-once item for one game (from the server's catalog), or null when it is not sold alone.
     gameOffer: function (id) {
       if (!online()) return Promise.resolve(null);
@@ -209,7 +252,11 @@ window.FF = window.FF || {};
         return Promise.resolve();
       }
       if (button) { button.disabled = true; button.setAttribute('aria-busy', 'true'); }
-      return api('POST', '/checkout', { product: productId }).then(function (data) {
+      return FF.Plus.payChoice().then(function (pay) {
+        var body = { product: productId };
+        if (pay.chosen) body.provider = pay.chosen;
+        return api('POST', '/checkout', body);
+      }).then(function (data) {
         FF.Storage.set('plusPendingOrder', data.order);
         window.location.assign(data.checkoutUrl);
       }).catch(function (e) {
@@ -338,6 +385,31 @@ window.FF = window.FF || {};
         // Plans (hidden once the player has Plus for life: there is nothing more to buy)
         var plansHead = FF.App.sectionHead(t('plusChoose', 'Choose your time'));
         main.appendChild(plansHead);
+        // How to pay: shown when this player has a choice (outside Zimbabwe, or an admin).
+        var payLine = FF.ui.el('p', { class: 'plus-pay', 'aria-live': 'polite' });
+        payLine.hidden = true;
+        main.appendChild(payLine);
+        var howFirst = null;   // the first "How paying works" line, which names the provider
+        function drawPay(pay) {
+          FF.ui.clear(payLine);
+          payLine.hidden = pay.options.length < 2 || FF.Plus.isLifetime();
+          if (howFirst && pay.chosen) {
+            howFirst.textContent = t('plusHowPay', 'Pay on {provider}’s secure page with {methods}.', {
+              methods: providerMethods(pay.chosen), provider: providerName(pay.chosen)
+            });
+          }
+          if (payLine.hidden) return;
+          payLine.appendChild(FF.ui.span('plus-pay__now', t('payingWith', 'Paying with {provider}', { provider: providerName(pay.chosen) })));
+          pay.options.filter(function (p) { return p !== pay.chosen; }).forEach(function (other) {
+            var link = FF.ui.el('button', { type: 'button', class: 'plus-pay__switch' },
+              t('payInstead', 'Pay with {provider} instead ({methods})', { provider: providerName(other), methods: providerShort(other) }));
+            link.addEventListener('click', function () {
+              FF.Plus.setProvider(other);
+              drawPay(FF.Plus.pickProvider(payInfo, isAdmin));
+            });
+            payLine.appendChild(link);
+          });
+        }
         var grid = FF.ui.div('plus-plans');
         main.appendChild(grid);
         function drawPlans(plans) {
@@ -366,6 +438,7 @@ window.FF = window.FF || {};
         }
         var shownPlans = PLANS;
         drawPlans(shownPlans);
+        FF.Plus.payChoice().then(function (pay) { if (payLine.isConnected) drawPay(pay); });
         loadPlans().then(function (plans) {
           if (!grid.isConnected || plans === PLANS) return;
           shownPlans = plans;
@@ -384,10 +457,12 @@ window.FF = window.FF || {};
           t('plusHow1', 'Pay with EcoCash, InnBucks, OneMoney, Omari, SmileCash, Visa or Mastercard on Linkwa’s secure page.'),
           t('plusHow2', 'Prices are in US dollars. You pay once; nothing is charged again unless you buy again.'),
           t('plusHow3', 'Plus starts as soon as the payment is confirmed, on every device you sign in on.')
-        ].forEach(function (line) {
+        ].forEach(function (line, i) {
           var li = FF.ui.el('li');
           li.appendChild(FF.Icons.icon('check'));
-          li.appendChild(FF.ui.span('', line));
+          var span = FF.ui.span('', line);
+          if (i === 0) howFirst = span;
+          li.appendChild(span);
           list.appendChild(li);
         });
         how.appendChild(list);

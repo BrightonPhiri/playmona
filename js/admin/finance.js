@@ -1,8 +1,9 @@
 /* ============================================================
    PLAYMONA — admin/finance.js
-   - The Finances page: money taken through Linkwa, with test
-     (sandbox) payments kept apart from real ones, every order, and
-     the Plus plans (price, on sale, best value badge, picture).
+   - The Finances page: money taken through Linkwa and Nardopay, with
+     test (sandbox) payments kept apart from real ones, every order,
+     the payment providers (on or off) and the Plus plans (price, on
+     sale, best value badge, picture).
    - The Premium window (from Players or an order): give Plus or a
      game, remove what an admin gave, and on your own account
      remove everything so payments can be tested again.
@@ -69,7 +70,7 @@ window.FF = window.FF || {};
   /* ================= Finances page ================= */
   function finance(main) {
     var resetBtn = FF.UI.button('Reset my premium', { class: 'btn-sm btn-ghost', icon: 'restart', onClick: function () { Premium.resetOwn(); } });
-    main.appendChild(head('Finances', 'Money taken through Linkwa. Test payments (sandbox) are kept apart from real money.', resetBtn));
+    main.appendChild(head('Finances', 'Money taken through Linkwa and Nardopay. Test payments (Linkwa sandbox) are kept apart from real money.', resetBtn));
     if (!B().available() || FF.AdminData.mode() !== 'firebase') { serverMissing(main); return; }
 
     main.appendChild(el('div', { class: 'admin-tools' }, [FF.UI.segmented({
@@ -140,6 +141,7 @@ window.FF = window.FF || {};
       top.appendChild(prod);
     }).catch(function (e) { failed(top, e); });
 
+    main.appendChild(providersCard());
     main.appendChild(plansCard());
 
     // Orders
@@ -209,9 +211,49 @@ window.FF = window.FF || {};
     list();
   }
 
+  /* ================= Payment providers ================= */
+  // Zimbabwe pays with Linkwa; everyone else gets Nardopay first and may pick Linkwa.
+  // A switched-off provider is hidden from players; admins can still use it to test.
+  var PROVIDER_INFO = {
+    linkwa: { name: 'Linkwa', what: 'Zimbabwe: EcoCash, InnBucks, OneMoney, Omari, SmileCash, Visa, Mastercard. Players outside Zimbabwe can choose it too.' },
+    nardopay: { name: 'Nardopay', what: 'Everyone outside Zimbabwe, first choice: cards, mobile money and bank by country. No test mode, so test it with a real small payment before switching it on.' }
+  };
+  function providersCard() {
+    var card = K().card('Payment providers', 'Who pays with what is decided by the player\'s country. Off hides a provider from players; admins always see both to test.');
+    var box = el('div', {});
+    card.appendChild(box);
+    function draw(data) {
+      FF.ui.clear(box);
+      ['linkwa', 'nardopay'].forEach(function (id) {
+        var info = PROVIDER_INFO[id];
+        if (!data.configured[id]) {
+          box.appendChild(el('div', { class: 'setting' }, [el('div', { class: 'setting__text' }, [
+            el('span', { class: 'setting__label' }, info.name + ' · not set up'),
+            el('span', { class: 'setting__desc' }, 'The server has no ' + info.name + ' API key, so nobody can pay with it. Add it to the server config.php.')
+          ])]));
+          return;
+        }
+        box.appendChild(FF.UI.switchRow({
+          label: info.name, description: info.what, checked: !!data.switches[id],
+          onChange: function (on) {
+            var change = {};
+            change[id] = on;
+            B().api('POST', '/admin/providers', change).then(function (d) {
+              draw(d);
+              FF.UI.toast(info.name + (d.switches[id] ? ' is on for players.' : ' is off for players.'), { type: 'success' });
+            }).catch(function (e) { FF.UI.toast(e.message, { type: 'error' }); draw(data); });
+          }
+        }));
+      });
+    }
+    K().loading(box);
+    B().api('GET', '/admin/providers').then(draw).catch(function (e) { failed(box, e); });
+    return card;
+  }
+
   /* ================= Plus plans ================= */
   function plansCard() {
-    var card = K().card('Plus plans', 'What players can buy on the Plus page. A new price applies to the next checkout. The picture also shows on Linkwa\'s payment page.');
+    var card = K().card('Plus plans', 'What players can buy on the Plus page. A new price applies to the next checkout. The picture also shows on the payment page.');
     var box = el('div', {});
     card.appendChild(box);
     function draw(data) {
@@ -309,10 +351,11 @@ window.FF = window.FF || {};
     [
       ['Status', B().statusLabel(o.status) + (o.test ? ' (test)' : '')],
       ['Item', B().productName(o.product)],
+      ['Paid with', o.provider === 'nardopay' ? 'Nardopay' : 'Linkwa'],
       ['Amount', B().money(o.amountCents, o.currency)],
       ['Started', B().date(o.createdAt)],
-      ['Paid', o.paidAt ? B().date(o.paidAt) + (o.paidVia ? ' (confirmed by ' + ({ 'return': 'the return page', webhook: 'the Linkwa webhook', statement: 'the statement check' }[o.paidVia] || o.paidVia) + ')' : '') : '—'],
-      ['Linkwa status', o.lastStatus || '—'],
+      ['Paid', o.paidAt ? B().date(o.paidAt) + (o.paidVia ? ' (confirmed by ' + ({ 'return': 'the return page', webhook: 'the ' + (o.provider === 'nardopay' ? 'Nardopay' : 'Linkwa') + ' webhook', statement: 'the statement check', check: 'the Nardopay check' }[o.paidVia] || o.paidVia) + ')' : '') : '—'],
+      [(o.provider === 'nardopay' ? 'Nardopay' : 'Linkwa') + ' status', o.lastStatus || '—'],
       ['Payment reference', o.reference || '—'],
       ['Order', o.id],
       ['Player', (o.buyerName || 'Player') + (o.buyerEmail ? ' · ' + o.buyerEmail : '') + ' · ' + o.uid]
@@ -327,7 +370,7 @@ window.FF = window.FF || {};
     if (o.status === 'paid') actions.unshift({ label: 'Download PDF', icon: 'download', primary: true, keepOpen: true, onClick: function () { B().downloadInvoice(o.id); } });
     actions.push({ label: 'Close' });
     FF.UI.dialog({ title: o.invoiceNo ? 'Invoice ' + o.invoiceNo : 'Order', body: body, wide: true, actions: actions });
-    // A failed order: show why Linkwa refused it (saved by the server when checkout failed).
+    // A failed order: show why the provider refused it (saved by the server when checkout failed).
     if (o.status === 'failed') {
       B().api('GET', '/orders/' + encodeURIComponent(o.id)).then(function (d) {
         var why = d.order && d.order.problem;
