@@ -17,6 +17,10 @@ class Payments
     private const NARDOPAY_CHECK_MS = 3 * 3600000;
     private const FAILED = ['FAILED', 'CANCELLED', 'CANCELED', 'EXPIRED', 'DECLINED'];
     private const MAX_ORDERS_PER_HOUR = 10;
+    /** A checkout still unpaid this long after it started is closed as not completed. */
+    public const PENDING_TIMEOUT_MS = 3600000;
+    /** last_status of an order closed by expireStale(). A payment that still arrives credits it. */
+    public const TIMED_OUT = 'TIMED_OUT';
     /** Settings row with the reusable Nardopay link for each product, price and currency. */
     private const NARDOPAY_LINKS = 'nardopay_links';
     /** Orders from before Nardopay have no provider: they are Linkwa's. */
@@ -178,12 +182,13 @@ class Payments
 
     /**
      * Cron fallback when there is no webhook and the player never came back:
-     * matches Linkwa's recent incoming payments to orders still pending.
+     * matches Linkwa's recent incoming payments to unpaid orders (pending, or closed
+     * after an hour by expireStale: the money may still come in).
      */
     public function reconcile(): int
     {
         $pending = $this->db->all(
-            "SELECT * FROM orders WHERE status = 'pending' AND link_id IS NOT NULL AND created_at > ? AND " . self::IS_LINKWA,
+            "SELECT * FROM orders WHERE status <> 'paid' AND link_id IS NOT NULL AND created_at > ? AND " . self::IS_LINKWA,
             [nowMs() - 3 * 86400000]
         );
         if (!$pending) return 0;
@@ -239,16 +244,17 @@ class Payments
     }
 
     /**
-     * Cron: asks Nardopay about checkouts still pending (made over a minute ago, and no older
-     * than a session can live). Returns how many were credited.
+     * Cron: asks Nardopay about checkouts still pending, or closed by expireStale while the
+     * session can still be paid (made over a minute ago, and no older than a session can live).
+     * Returns how many were credited.
      */
     public function reconcileNardopay(int $max = 40): int
     {
         if (!$this->nardopay) return 0;
         $now = nowMs();
         $pending = $this->db->all(
-            "SELECT * FROM orders WHERE status = 'pending' AND provider = 'nardopay' AND link_id IS NOT NULL AND created_at > ? AND created_at < ? ORDER BY created_at DESC LIMIT " . max(1, $max),
-            [$now - self::NARDOPAY_CHECK_MS, $now - 60000]
+            "SELECT * FROM orders WHERE (status = 'pending' OR last_status = ?) AND provider = 'nardopay' AND link_id IS NOT NULL AND created_at > ? AND created_at < ? ORDER BY created_at DESC LIMIT " . max(1, $max),
+            [self::TIMED_OUT, $now - self::NARDOPAY_CHECK_MS, $now - 60000]
         );
         $credited = 0;
         foreach ($pending as $order) {
@@ -271,7 +277,7 @@ class Payments
         $tx = (string) ($session['transaction_id'] ?? '');
         if (in_array($state, self::FAILED, true)) {
             // Expired or failed: stop asking. A late webhook can still credit it (markPaid takes any unpaid order).
-            $this->db->run("UPDATE orders SET status = 'failed', last_status = ? WHERE id = ? AND status = 'pending'", [substr($state, 0, 32), $order['id']]);
+            $this->db->run("UPDATE orders SET status = 'failed', last_status = ? WHERE id = ? AND status <> 'paid'", [substr($state, 0, 32), $order['id']]);
             $this->log($order['id'], $via, $state, $session);
             return 'failed';
         }
@@ -399,9 +405,28 @@ class Payments
         return $this->db->one('SELECT * FROM orders WHERE id = ?', [$id]);
     }
 
-    /** Why Linkwa could not make a checkout for this order (admins only), or null. */
+    /**
+     * Closes checkouts still waiting for payment an hour after they started: the player
+     * most likely gave up. They show as not completed. If the money arrives after all
+     * (webhook, return page or the cron checks), markPaid still credits the order.
+     * Returns how many were closed.
+     */
+    public static function expireStale(Db $db, ?int $now = null): int
+    {
+        $now ??= nowMs();
+        return $db->run(
+            "UPDATE orders SET status = 'failed', last_status = ? WHERE status = 'pending' AND created_at < ?",
+            [self::TIMED_OUT, $now - self::PENDING_TIMEOUT_MS]
+        );
+    }
+
+    /** Why the order did not go through (admins only), or null when nothing was saved. */
     public function problem(string $orderId): ?string
     {
+        $order = $this->order($orderId);
+        if ($order && ($order['last_status'] ?? null) === self::TIMED_OUT) {
+            return 'No payment arrived within an hour of checkout, so it was closed. If the money still comes in, the order is credited.';
+        }
         $event = $this->db->one(
             "SELECT payload FROM payment_events WHERE order_id = ? AND outcome = 'link-error' ORDER BY created_at DESC LIMIT 1",
             [$orderId]

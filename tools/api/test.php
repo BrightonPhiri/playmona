@@ -394,6 +394,35 @@ test('cron: statement payments credit pending orders once', function () use ($al
     eq(1, $w['pay']->reconcile());
     eq(0, $w['pay']->reconcile());
 });
+test('checkouts unpaid after an hour are closed, and a late payment still credits them', function () use ($alice) {
+    $w = world();
+    $old = $w['pay']->checkout($alice, 'plus_week')['order'];
+    $fresh = $w['pay']->checkout($alice, 'plus_month')['order'];
+    $paid = buy($w, $alice, 'plus_week')['id'];
+    $w['db']->run('UPDATE orders SET created_at = ? WHERE id IN (?, ?)', [PlayMona\nowMs() - 2 * 3600000, $old, $paid]);
+    eq(1, PlayMona\Payments::expireStale($w['db']));
+    eq('failed', $w['pay']->order($old)['status']);
+    eq('TIMED_OUT', $w['pay']->order($old)['last_status']);
+    eq('pending', $w['pay']->order($fresh)['status'], 'under an hour: still waiting');
+    eq('paid', $w['pay']->order($paid)['status']);
+    eq(0, PlayMona\Payments::expireStale($w['db']));
+    eq(true, str_contains((string) $w['pay']->problem($old), 'within an hour'));
+    // The money turns up in the Linkwa statement after all: credited once.
+    $link = $w['pay']->order($old)['link_id'];
+    $w['gw']->statement = [['id' => 'late1', 'link_id' => $link, 'amount' => 1.0, 'currency' => 'USD']];
+    eq(1, $w['pay']->reconcile());
+    eq('paid', $w['pay']->order($old)['status']);
+    eq(0, $w['pay']->reconcile());
+});
+test('the player and admin order lists close stale checkouts as they load', function () use ($alice) {
+    $w = world();
+    $w['rtdb']->data['admins/user1'] = true;
+    $o = $w['pay']->checkout($alice, 'plus_week')['order'];
+    $w['db']->run('UPDATE orders SET created_at = ? WHERE id = ?', [PlayMona\nowMs() - 3700000, $o]);
+    $sum = $w['routes']->handle(req('GET', '/admin/finance/summary', ['token' => idToken(), 'query' => ['mode' => 'sandbox']]))->body;
+    eq(0, $sum['pending']);
+    eq('failed', $w['pay']->order($o)['status']);
+});
 test('Plus time stacks on what is left', function () use ($alice) {
     $w = world();
     $w['pay']->checkout($alice, 'plus_week');
