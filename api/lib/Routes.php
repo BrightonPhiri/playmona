@@ -406,6 +406,7 @@ class Routes
 
     private function order(Request $req, string $id): Response
     {
+        Payments::expireStale($this->app->db());
         [$order, $asAdmin] = $this->viewableOrder($req, $id);
         $view = $asAdmin ? Finance::adminOrder($order) : Payments::publicOrder($order);
         if ($asAdmin && $order['status'] === 'failed') $view['problem'] = $this->app->payments()->problem($order['id']);
@@ -446,6 +447,7 @@ class Routes
     private function me(Request $req): Response
     {
         $user = $this->user($req);
+        Payments::expireStale($this->app->db());
         $orders = $this->app->db()->all('SELECT * FROM orders WHERE uid = ? ORDER BY created_at DESC LIMIT 20', [$user->uid]);
         // The Plus plan running now (upgrade-only), as a plan id when one matches its length.
         $days = $this->app->store()->currentPlusDays($user->uid);
@@ -608,6 +610,7 @@ class Routes
     {
         $this->admin($req);
         $mode = ($req->query['mode'] ?? 'live') === 'live' ? 'live' : 'sandbox';
+        Payments::expireStale($this->app->db());
         $summary = $this->app->finance()->summary($mode);
         $summary['gatewayMode'] = null;
         $summary['balance'] = null;
@@ -628,6 +631,7 @@ class Routes
     private function financeOrders(Request $req): Response
     {
         $this->admin($req);
+        Payments::expireStale($this->app->db());
         return Response::json($this->app->finance()->orders($req->query));
     }
 }

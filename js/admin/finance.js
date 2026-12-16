@@ -105,7 +105,7 @@ window.FF = window.FF || {};
 
       var quiet = el('div', { class: 'kpi-grid kpi-grid--quiet' });
       quiet.appendChild(K().tile('Players with Plus now', s.activePlus, null, 'Paid or given, test and real'));
-      quiet.appendChild(K().tile('Waiting for payment', s.pending, null, 'Started in the last 3 days'));
+      quiet.appendChild(K().tile('Waiting for payment', s.pending, null, 'Closed if unpaid after an hour'));
       quiet.appendChild(K().tile('Not completed', s.failed30, null, 'Last 30 days'));
       top.appendChild(quiet);
 
@@ -361,7 +361,7 @@ window.FF = window.FF || {};
       ['Amount', B().money(o.amountCents, o.currency)],
       ['Started', B().date(o.createdAt)],
       ['Paid', o.paidAt ? B().date(o.paidAt) + (o.paidVia ? ' (confirmed by ' + ({ 'return': 'the return page', webhook: 'the ' + (o.provider === 'nardopay' ? 'Nardopay' : 'Linkwa') + ' webhook', statement: 'the statement check', check: 'the Nardopay check' }[o.paidVia] || o.paidVia) + ')' : '') : '—'],
-      [(o.provider === 'nardopay' ? 'Nardopay' : 'Linkwa') + ' status', o.lastStatus || '—'],
+      [(o.provider === 'nardopay' ? 'Nardopay' : 'Linkwa') + ' status', o.lastStatus === 'TIMED_OUT' ? 'No payment within an hour' : (o.lastStatus || '—')],
       ['Payment reference', o.reference || '—'],
       ['Order', o.id],
       ['Player', (o.buyerName || 'Player') + (o.buyerEmail ? ' · ' + o.buyerEmail : '') + ' · ' + o.uid]
@@ -376,7 +376,7 @@ window.FF = window.FF || {};
     if (o.status === 'paid') actions.unshift({ label: 'Download PDF', icon: 'download', primary: true, keepOpen: true, onClick: function () { B().downloadInvoice(o.id); } });
     actions.push({ label: 'Close' });
     FF.UI.dialog({ title: o.invoiceNo ? 'Invoice ' + o.invoiceNo : 'Order', body: body, wide: true, actions: actions });
-    // A failed order: show why the provider refused it (saved by the server when checkout failed).
+    // A failed order: show why (the provider refused it, or no payment came within an hour).
     if (o.status === 'failed') {
       B().api('GET', '/orders/' + encodeURIComponent(o.id)).then(function (d) {
         var why = d.order && d.order.problem;

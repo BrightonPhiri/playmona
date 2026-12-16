@@ -47,7 +47,14 @@ if ($task === 'crew-seed') {
     exit;
 }
 
-// Orders still pending: look for them in Linkwa's statement.
+// Checkouts unpaid for an hour: close them as not completed (a late payment still credits them).
+try {
+    $closed = PlayMona\Payments::expireStale($app->db());
+    if ($closed) echo "Closed $closed unpaid checkout(s).\n";
+} catch (Throwable $e) {
+    fwrite(STDERR, 'Closing unpaid checkouts failed: ' . $e->getMessage() . "\n");
+}
+// Unpaid orders: look for them in Linkwa's statement.
 try {
     $credited = $app->payments()->reconcile();
     if ($credited) echo "Credited $credited order(s) from the Linkwa statement.\n";

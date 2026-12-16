@@ -386,6 +386,18 @@ test('expired checkouts are marked failed and the cron only reads recent ones', 
     eq(200, $w['pay']->nardopayWebhook($body, hash_hmac('sha256', $body, 'npsec'), 'npsec'));
     eq('paid', $w['pay']->order($a)['status'], 'a late webhook still credits a failed order');
 });
+test('a Nardopay checkout closed after an hour is still credited if the session is paid', function () use ($alice) {
+    $w = npWorld();
+    $o = $w['pay']->checkout($alice, 'plus_week', null, null, 'nardopay')['order'];
+    $w['db']->run('UPDATE orders SET created_at = ? WHERE id = ?', [PlayMona\nowMs() - 90 * 60000, $o]);
+    eq(1, PlayMona\Payments::expireStale($w['db']));
+    eq('failed', $w['pay']->order($o)['status']);
+    eq(0, $w['pay']->reconcileNardopay(), 'not paid yet');
+    eq('TIMED_OUT', $w['pay']->order($o)['last_status'], 'still open on Nardopay: keep asking');
+    $w['np']->pay($w['pay']->order($o)['link_id'], 'tx-late');
+    eq(1, $w['pay']->reconcileNardopay());
+    eq('paid', $w['pay']->order($o)['status']);
+});
 test('a Nardopay link deactivated in the dashboard is replaced once', function () use ($alice) {
     $w = npWorld();
     $w['pay']->checkout($alice, 'plus_week', null, null, 'nardopay');
