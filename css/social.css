@@ -233,6 +233,11 @@
   .plus-plan .btn { grid-column: 1 / -1; margin-top: var(--sp-3); }
 }
 .plus-admin-note { color: var(--muted); font-size: var(--fs-sm); text-align: center; }
+/* Plus is upgrade-only while it runs: the plan bought is marked, shorter ones are greyed out. */
+.plus-plan--active { border-color: var(--success); box-shadow: 0 0 0 2px var(--success-soft); }
+.plus-plan__badge--active { background: var(--success); color: #052e16; }
+.plus-plan.is-locked { opacity: 0.5; filter: grayscale(0.6); }
+.plus-plan .btn-block:disabled { cursor: default; }
 /* How to pay: "Paying with Nardopay · Pay with Linkwa instead" above the plans. */
 .plus-pay { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); margin: 0 0 var(--sp-3); font-size: var(--fs-sm); color: var(--muted); }
 .plus-pay__now { font-weight: 700; color: var(--text); }

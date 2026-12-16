@@ -447,8 +447,16 @@ class Routes
     {
         $user = $this->user($req);
         $orders = $this->app->db()->all('SELECT * FROM orders WHERE uid = ? ORDER BY created_at DESC LIMIT 20', [$user->uid]);
+        // The Plus plan running now (upgrade-only), as a plan id when one matches its length.
+        $days = $this->app->store()->currentPlusDays($user->uid);
+        $plan = null;
+        foreach ($this->app->catalog()->all() as $id => $item) {
+            if ($days > 0 && $item['kind'] === 'plus' && (int) $item['days'] === $days) $plan = $id;
+        }
         return Response::json([
             'uid' => $user->uid,
+            'plusPlan' => $plan,
+            'plusPlanDays' => $days,
             'access' => $this->app->store()->get($user->uid),
             'orders' => array_map([Payments::class, 'publicOrder'], $orders),
         ]);
