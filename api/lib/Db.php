@@ -623,6 +623,8 @@ class Db
             'ALTER TABLE orders ADD COLUMN invoice_no VARCHAR(24) NULL',
             'ALTER TABLE orders ADD COLUMN buyer_name VARCHAR(80) NULL',
             'ALTER TABLE orders ADD COLUMN buyer_email VARCHAR(120) NULL',
+            // NULL = linkwa (orders from before Nardopay).
+            'ALTER TABLE orders ADD COLUMN provider VARCHAR(12) NULL',
             'ALTER TABLE grants ADD COLUMN revoked_at BIGINT NULL',
             'ALTER TABLE grants ADD COLUMN revoked_by VARCHAR(128) NULL',
         ] as $sql) {

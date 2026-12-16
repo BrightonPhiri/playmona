@@ -102,3 +102,181 @@ test('nardopay client: errors say what Nardopay said', function () {
         eq(true, str_contains($e->getMessage(), '(403)') && str_contains($e->getMessage(), 'ACCOUNT_ON_HOLD'), $e->getMessage());
     }
 });
+
+/** Nardopay as the docs describe it, in memory. */
+class FakeNardopay implements PlayMona\NardopayGateway
+{
+    public string $currency = 'USD';
+    public array $links = [];      // link_code => [product, cents, webhook, image]
+    public array $sessions = [];   // cs id => reply (plus what was sent)
+    public bool $down = false;
+    private int $n = 0;
+
+    public function createLink(array $product, int $cents, string $currency, string $webhookUrl, ?string $imageUrl): array
+    {
+        if ($this->down) throw new RuntimeException('nardopay down');
+        $code = 'L' . (++$this->n);
+        $this->links[$code] = ['product' => $product['id'], 'cents' => $cents, 'webhook' => $webhookUrl, 'image' => $imageUrl];
+        return ['link_code' => $code, 'currency' => $this->currency];
+    }
+
+    public function createSession(string $linkCode, array $order, string $email, ?string $name, string $successUrl, string $cancelUrl): array
+    {
+        if ($this->down) throw new RuntimeException('nardopay down');
+        $id = 'cs_' . (++$this->n);
+        $this->sessions[$id] = ['id' => $id, 'status' => 'open', 'link_code' => $linkCode, 'client_reference_id' => $order['id'],
+            'sent' => compact('email', 'name', 'successUrl', 'cancelUrl')];
+        return ['id' => $id, 'url' => 'https://nardopay.test/p/' . $linkCode . '?pay=1&cs=' . $id];
+    }
+
+    public function session(string $id): array
+    {
+        if ($this->down) throw new RuntimeException('nardopay down');
+        if (!isset($this->sessions[$id])) throw new RuntimeException('Nardopay GET /create-checkout-session failed (404) NOT_FOUND');
+        $s = $this->sessions[$id];
+        unset($s['sent']);
+        return $s;
+    }
+
+    public function pay(string $id, string $tx = 'tx1'): void
+    {
+        $this->sessions[$id]['status'] = 'completed';
+        $this->sessions[$id]['transaction_id'] = $tx;
+    }
+}
+
+/** world() with Nardopay plugged into Payments. */
+function npWorld(): array
+{
+    $w = world();
+    $w['np'] = new FakeNardopay();
+    $w['pay'] = new PlayMona\Payments($w['db'], $w['store'], $w['app']->catalog(), $w['gw'], 'https://playmona.test', $w['np']);
+    return $w;
+}
+
+function npEvent(array $over = []): string
+{
+    return json_encode(array_merge([
+        'event' => 'payment.completed', 'transaction_id' => 'tx-9', 'reference' => 'NP-9', 'amount' => 1.0, 'currency' => 'USD',
+        'status' => 'completed', 'checkout_session_id' => 'cs_2', 'client_reference_id' => null, 'customer_id' => 'alice',
+    ], $over));
+}
+
+test('nardopay checkout: one link per plan and price, a session per order', function () use ($alice) {
+    $w = npWorld();
+    $a = $w['pay']->checkout($alice, 'plus_week', 'https://www.playmona.test', 'Alice A', 'nardopay');
+    $b = $w['pay']->checkout($alice, 'plus_week', null, null, 'nardopay');
+    eq(1, count($w['np']->links), 'the link is reused');
+    eq(['product' => 'plus_week', 'cents' => 100, 'webhook' => 'https://playmona.test/api/nardopay/webhook', 'image' => $w['np']->links['L1']['image']], $w['np']->links['L1']);
+    eq('https://nardopay.test/p/L1?pay=1&cs=cs_2', $a['checkoutUrl']);
+    $order = $w['pay']->order($a['order']);
+    eq('nardopay', $order['provider']);
+    eq('live', $order['mode']);
+    eq('cs_2', $order['link_id']);
+    eq(['email' => 'a@example.com', 'name' => 'Alice A', 'successUrl' => 'https://www.playmona.test/api/checkout/return?order=' . $a['order'], 'cancelUrl' => 'https://www.playmona.test/play'], $w['np']->sessions['cs_2']['sent']);
+    eq($b['order'], $w['np']->sessions['cs_3']['client_reference_id']);
+    $w['app']->catalog()->savePlan($w['db'], 'plus_week', ['cents' => 150], 'boss');
+    $w['pay']->checkout($alice, 'plus_week', null, null, 'nardopay');
+    eq(2, count($w['np']->links), 'a new price makes a new link');
+    eq('nardopay', PlayMona\Payments::publicOrder($order)['provider']);
+});
+test('nardopay checkout refuses a link in another currency and tells admins why', function () use ($alice) {
+    $w = npWorld();
+    $w['np']->currency = 'KES';
+    throwsHttp(502, fn () => $w['pay']->checkout($alice, 'plus_week', null, null, 'nardopay'));
+    $o = $w['db']->one('SELECT * FROM orders');
+    eq('failed', $o['status']);
+    eq(true, str_contains((string) $w['pay']->problem($o['id']), 'KES'), (string) $w['pay']->problem($o['id']));
+    eq([], $w['np']->sessions, 'no checkout was made');
+    $w['np']->currency = 'USD';
+    $w['pay']->checkout($alice, 'plus_week', null, null, 'nardopay');
+    eq(1, count($w['np']->sessions), 'a fixed account works at once (the KES link was not kept)');
+});
+test('nardopay checkout needs an email and a configured Nardopay', function () use ($alice) {
+    $w = npWorld();
+    throwsHttp(400, fn () => $w['pay']->checkout(new AuthUser('bob', 'password', null, 'Bob'), 'plus_week', null, null, 'nardopay'));
+    eq(0, (int) $w['db']->one('SELECT COUNT(*) AS n FROM orders')['n']);
+    throwsHttp(400, fn () => world()['pay']->checkout($alice, 'plus_week', null, null, 'nardopay'));
+    throwsHttp(400, fn () => $w['pay']->checkout($alice, 'plus_week', null, null, 'paypal'));
+});
+test('nardopay return page: credits once when the session has a transaction', function () use ($alice) {
+    $w = npWorld();
+    $o = $w['pay']->checkout($alice, 'plus_week', null, null, 'nardopay')['order'];
+    eq('pending', $w['pay']->confirmReturn($o, '', ''));
+    $w['np']->pay('cs_2', 'tx-1');
+    eq('paid', $w['pay']->confirmReturn($o, '', ''));
+    eq('paid', $w['pay']->confirmReturn($o, '', ''));
+    $order = $w['pay']->order($o);
+    eq('return', $order['paid_via']);
+    eq('np:tx-1', $order['payment_reference']);
+    eq(true, str_starts_with((string) $order['invoice_no'], 'PM-'), 'Nardopay is real money');
+    eq(1, (int) $w['db']->one('SELECT COUNT(*) AS n FROM grants')['n']);
+});
+test('nardopay return page: an expired session is failed, Nardopay down is pending', function () use ($alice) {
+    $w = npWorld();
+    $o = $w['pay']->checkout($alice, 'plus_week', null, null, 'nardopay')['order'];
+    $w['np']->down = true;
+    eq('pending', $w['pay']->confirmReturn($o, '', ''));
+    $w['np']->down = false;
+    $w['np']->sessions['cs_2']['status'] = 'expired';
+    eq('failed', $w['pay']->confirmReturn($o, '', ''));
+    eq('pending', $w['pay']->order($o)['status']);
+});
+test('nardopay webhook: bad signature 401, good one credits once', function () use ($alice) {
+    $w = npWorld();
+    $o = $w['pay']->checkout($alice, 'plus_week', null, null, 'nardopay')['order'];
+    $body = npEvent(['client_reference_id' => $o]);
+    eq(401, $w['pay']->nardopayWebhook($body, 'nope', 'npsec'));
+    eq(401, $w['pay']->nardopayWebhook($body, hash_hmac('sha256', $body, 'npsec'), ''));
+    $sig = hash_hmac('sha256', $body, 'npsec');
+    eq(200, $w['pay']->nardopayWebhook($body, $sig, 'npsec'));
+    eq(200, $w['pay']->nardopayWebhook($body, strtoupper($sig), 'npsec'));
+    eq('paid', $w['pay']->order($o)['status']);
+    eq('webhook', $w['pay']->order($o)['paid_via']);
+    eq('np:tx-9', $w['pay']->order($o)['payment_reference']);
+    eq(1, (int) $w['db']->one('SELECT COUNT(*) AS n FROM grants')['n']);
+});
+test('nardopay webhook: wrong session, amount, currency, status or provider credit nothing', function () use ($alice) {
+    $w = npWorld();
+    $o = $w['pay']->checkout($alice, 'plus_week', null, null, 'nardopay')['order'];
+    $lw = $w['pay']->checkout($alice, 'plus_week')['order'];
+    foreach ([
+        ['client_reference_id' => $o, 'checkout_session_id' => 'cs_99'],
+        ['client_reference_id' => $o, 'amount' => 0.5],
+        ['client_reference_id' => $o, 'currency' => 'KES'],
+        ['client_reference_id' => $o, 'status' => 'failed', 'event' => 'payment.failed'],
+        ['client_reference_id' => $lw, 'checkout_session_id' => 'link1'],
+        ['client_reference_id' => 'o_nothing'],
+    ] as $over) {
+        $body = npEvent($over);
+        eq(200, $w['pay']->nardopayWebhook($body, hash_hmac('sha256', $body, 'npsec'), 'npsec'));
+    }
+    eq(0, (int) $w['db']->one("SELECT COUNT(*) AS n FROM orders WHERE status = 'paid'")['n']);
+    eq('FAILED', $w['pay']->order($o)['last_status']);
+});
+test('the Linkwa webhook and statement never credit a Nardopay order', function () use ($alice) {
+    $w = npWorld();
+    $o = $w['pay']->checkout($alice, 'plus_week', null, null, 'nardopay')['order'];
+    $w['db']->run("UPDATE orders SET link_id = 'link7' WHERE id = ?", [$o]);
+    $body = json_encode(['status' => 'PAID', 'reference' => 'PAY-1', 'amount' => 1.0, 'currency' => 'USD', 'external_payment_link_id' => 'link7']);
+    eq(200, $w['pay']->webhook($body, hash_hmac('sha256', $body, 'whsec'), 'whsec'));
+    $w['gw']->statement = [['id' => 'x1', 'link_id' => 'link7', 'amount' => 1.0, 'currency' => 'USD']];
+    eq(0, $w['pay']->reconcile());
+    eq('pending', $w['pay']->order($o)['status']);
+});
+test('cron reads pending Nardopay sessions and credits the paid ones', function () use ($alice) {
+    $w = npWorld();
+    $a = $w['pay']->checkout($alice, 'plus_week', null, null, 'nardopay')['order'];
+    $b = $w['pay']->checkout($alice, 'plus_week', null, null, 'nardopay')['order'];
+    $old = $w['pay']->checkout($alice, 'plus_week', null, null, 'nardopay')['order'];
+    $w['db']->run('UPDATE orders SET created_at = ?', [PlayMona\nowMs() - 120000]);
+    $w['db']->run('UPDATE orders SET created_at = ? WHERE id = ?', [PlayMona\nowMs() - 2 * 86400000, $old]);
+    $w['np']->pay('cs_2', 'tx-a');
+    $w['np']->pay('cs_4', 'tx-old');
+    eq(1, $w['pay']->reconcileNardopay());
+    eq('paid', $w['pay']->order($a)['status']);
+    eq('check', $w['pay']->order($a)['paid_via']);
+    eq('pending', $w['pay']->order($b)['status']);
+    eq('pending', $w['pay']->order($old)['status'], 'sessions older than a day are left');
+    eq(0, $w['pay']->reconcileNardopay());
+});

@@ -4,8 +4,9 @@ declare(strict_types=1);
 namespace PlayMona;
 
 /**
- * Orders and payments. A payment can be confirmed three ways: the player coming back
- * from Linkwa (return page), Linkwa's webhook, or the cron job reading the statement.
+ * Orders and payments, through Linkwa or Nardopay (orders.provider; NULL = Linkwa).
+ * A payment can be confirmed three ways: the player coming back (return page), the
+ * provider's webhook, or the cron job (Linkwa's statement, or reading Nardopay sessions).
  * Any of them may happen, in any order, more than once. markPaid() makes sure the
  * player is credited exactly once.
  */
@@ -14,23 +15,35 @@ class Payments
     private const PAID = ['PAID', 'COMPLETED', 'SUCCESS', 'SUCCESSFUL'];
     private const FAILED = ['FAILED', 'CANCELLED', 'CANCELED', 'EXPIRED', 'DECLINED'];
     private const MAX_ORDERS_PER_HOUR = 10;
+    /** Settings row with the reusable Nardopay link for each product, price and currency. */
+    private const NARDOPAY_LINKS = 'nardopay_links';
+    /** Orders from before Nardopay have no provider: they are Linkwa's. */
+    private const IS_LINKWA = "(provider IS NULL OR provider = 'linkwa')";
 
     public function __construct(
         private Db $db,
         private Store $store,
         private Catalog $catalog,
         private PaymentGateway $gateway,
-        private string $siteUrl
+        private string $siteUrl,
+        private ?NardopayGateway $nardopay = null
     ) {}
 
     /**
-     * Starts a purchase: saves the order and asks Linkwa for a checkout address.
+     * Starts a purchase: saves the order and asks the provider for a checkout address.
+     * The caller (Routes) has already checked the player may use $provider.
      * $origin is the address the player is on (already checked by Routes), so Linkwa
      * sends them back to the same one: sign-ins are kept per address (www or not).
      */
-    public function checkout(AuthUser $user, string $productId, ?string $origin = null, ?string $buyerName = null): array
+    public function checkout(AuthUser $user, string $productId, ?string $origin = null, ?string $buyerName = null, string $provider = 'linkwa'): array
     {
         if ($user->isAnonymous()) throw new HttpError(403, 'Create a free account to buy.', 'needs-account');
+        if (!in_array($provider, PayRouting::PROVIDERS, true) || ($provider === 'nardopay' && !$this->nardopay)) {
+            throw new HttpError(400, 'That way of paying is not available.', 'provider');
+        }
+        if ($provider === 'nardopay' && !$user->email) {
+            throw new HttpError(400, 'Add an email address to your account to pay with Nardopay, or pay with Linkwa.', 'needs-email');
+        }
         $product = $this->catalog->find($productId);
         if (!$product || !$product['enabled']) throw new HttpError(404, 'That item is not for sale.', 'no-product');
 
@@ -48,19 +61,28 @@ class Payments
         ];
         $name = trim((string) ($buyerName ?: $user->name));
         $this->db->run(
-            'INSERT INTO orders (id, uid, product, amount_cents, currency, status, mode, buyer_name, buyer_email, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO orders (id, uid, product, amount_cents, currency, status, mode, provider, buyer_name, buyer_email, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [
                 $order['id'], $order['uid'], $order['product'], $order['amount_cents'], $order['currency'], 'pending',
-                $this->gateway->mode(),
+                $provider === 'nardopay' ? 'live' : $this->gateway->mode(),   // Nardopay has no sandbox
+                $provider,
                 $name !== '' ? mb_substr($name, 0, 80) : null,
                 $user->email ? mb_substr($user->email, 0, 120) : null,
                 nowMs(),
             ]
         );
 
-        $returnUrl = rtrim($origin ?? $this->siteUrl, '/') . '/api/checkout/return?order=' . $order['id'];
+        $base = rtrim($origin ?? $this->siteUrl, '/');
+        $returnUrl = $base . '/api/checkout/return?order=' . $order['id'];
+        $imageUrl = Catalog::imageUrl($product['image'] ?? null, $this->siteUrl);
         try {
-            $link = $this->gateway->createLink($order, $product['name'], $returnUrl, Catalog::imageUrl($product['image'] ?? null, $this->siteUrl));
+            if ($provider === 'nardopay') {
+                $code = $this->nardopayLink($product + ['id' => $productId], $order['amount_cents'], $order['currency'], $imageUrl);
+                $session = $this->nardopay->createSession($code, $order, (string) $user->email, $name !== '' ? $name : null, $returnUrl, $base . '/play');
+                $link = ['link_id' => $session['id'], 'short_url' => null, 'checkout_url' => $session['url']];
+            } else {
+                $link = $this->gateway->createLink($order, $product['name'], $returnUrl, $imageUrl);
+            }
         } catch (\Throwable $e) {
             $this->db->run("UPDATE orders SET status = 'failed', last_status = 'LINK_ERROR' WHERE id = ?", [$order['id']]);
             $this->log($order['id'], 'checkout', 'link-error', ['error' => $e->getMessage()]);
@@ -83,6 +105,7 @@ class Payments
         $order = $this->order($orderId);
         if (!$order) return 'failed';
         if ($order['status'] === 'paid') return 'paid';
+        if (($order['provider'] ?? null) === 'nardopay') return $this->checkNardopay($order, 'return');
         if ($shortUrl === '' || $reference === '' || $order['short_url'] === null || !hash_equals((string) $order['short_url'], $shortUrl)) {
             $this->log($orderId, 'return', 'mismatch', ['short_url' => $shortUrl, 'reference' => $reference]);
             return 'pending';
@@ -123,7 +146,7 @@ class Payments
         if (!is_array($event)) return 400;
 
         $linkId = (string) ($event['external_payment_link_id'] ?? '');
-        $order = $linkId !== '' ? $this->db->one('SELECT * FROM orders WHERE link_id = ?', [$linkId]) : null;
+        $order = $linkId !== '' ? $this->db->one('SELECT * FROM orders WHERE link_id = ? AND ' . self::IS_LINKWA, [$linkId]) : null;
         $state = strtoupper((string) ($event['status'] ?? ''));
         $this->log($order['id'] ?? null, 'webhook', $order ? ($state ?: 'unknown') : 'unknown-order', $event);
         if (!$order || !in_array($state, self::PAID, true)) return 200;
@@ -144,7 +167,7 @@ class Payments
     public function reconcile(): int
     {
         $pending = $this->db->all(
-            "SELECT * FROM orders WHERE status = 'pending' AND link_id IS NOT NULL AND created_at > ?",
+            "SELECT * FROM orders WHERE status = 'pending' AND link_id IS NOT NULL AND created_at > ? AND " . self::IS_LINKWA,
             [nowMs() - 3 * 86400000]
         );
         if (!$pending) return 0;
@@ -159,6 +182,114 @@ class Payments
             if ($this->markPaid($order, 'stmt:' . $payment['id'], 'statement')) $credited++;
         }
         return $credited;
+    }
+
+    /**
+     * Nardopay's signed webhook (X-NardoPay-Signature: hex HMAC-SHA256 of the raw body).
+     * 401 for a bad signature so Nardopay retries; 200 otherwise.
+     */
+    public function nardopayWebhook(string $rawBody, ?string $signature, string $secret): int
+    {
+        $expected = hash_hmac('sha256', $rawBody, $secret);
+        if ($secret === '' || !$signature || !hash_equals($expected, strtolower(trim($signature)))) {
+            $this->log(null, 'np-webhook', 'bad-signature', null);
+            return 401;
+        }
+        $event = json_decode($rawBody, true);
+        if (!is_array($event)) return 400;
+
+        $orderId = (string) ($event['client_reference_id'] ?? $event['metadata']['order_id'] ?? '');
+        $order = $this->order($orderId);
+        // Only one of our Nardopay orders, for the very session it was paid through.
+        if ($order && (($order['provider'] ?? null) !== 'nardopay' || !hash_equals((string) $order['link_id'], (string) ($event['checkout_session_id'] ?? '')))) {
+            $order = null;
+        }
+        $name = (string) ($event['event'] ?? '');
+        $state = strtoupper((string) ($event['status'] ?? ''));
+        $this->log($order['id'] ?? null, 'np-webhook', $order ? ($name ?: 'unknown') : 'unknown-order', $event);
+        if (!$order) return 200;
+
+        if ($name === 'payment.failed' || in_array($state, self::FAILED, true)) {
+            $this->db->run("UPDATE orders SET last_status = 'FAILED' WHERE id = ? AND status <> 'paid'", [$order['id']]);
+            return 200;
+        }
+        if ($name !== 'payment.completed' || !in_array($state, self::PAID, true) || empty($event['transaction_id'])) return 200;
+        if (!$this->amountMatches($order, $event['amount'] ?? null, $event['currency'] ?? null)) {
+            $this->log($order['id'], 'np-webhook', 'amount-mismatch', $event);
+            return 200;
+        }
+        $this->markPaid($order, 'np:' . $event['transaction_id'], 'webhook');
+        return 200;
+    }
+
+    /**
+     * Cron: asks Nardopay about checkouts still pending (made over a minute ago, less than a
+     * day ago; sessions last two hours). Returns how many were credited.
+     */
+    public function reconcileNardopay(int $max = 40): int
+    {
+        if (!$this->nardopay) return 0;
+        $now = nowMs();
+        $pending = $this->db->all(
+            "SELECT * FROM orders WHERE status = 'pending' AND provider = 'nardopay' AND link_id IS NOT NULL AND created_at > ? AND created_at < ? ORDER BY created_at DESC LIMIT " . max(1, $max),
+            [$now - 86400000, $now - 60000]
+        );
+        $credited = 0;
+        foreach ($pending as $order) {
+            if ($this->checkNardopay($order, 'check') === 'paid') $credited++;
+        }
+        return $credited;
+    }
+
+    /** Reads the order's Nardopay session: 'paid' (credited), 'failed' (expired or cancelled) or 'pending'. */
+    private function checkNardopay(array $order, string $via): string
+    {
+        if (!$this->nardopay || !$order['link_id']) return 'pending';
+        try {
+            $session = $this->nardopay->session((string) $order['link_id']);
+        } catch (\Throwable $e) {
+            $this->log($order['id'], $via, 'status-error', ['error' => $e->getMessage()]);
+            return 'pending';
+        }
+        $state = strtoupper((string) ($session['status'] ?? ''));
+        $tx = (string) ($session['transaction_id'] ?? '');
+        if ($tx === '') {
+            if ($via === 'return') $this->log($order['id'], $via, $state ?: 'unknown', $session);
+            return in_array($state, self::FAILED, true) ? 'failed' : 'pending';
+        }
+        // The price comes from our own link; check it anyway when Nardopay says it.
+        if (isset($session['amount']) && !$this->amountMatches($order, $session['amount'], $session['currency'] ?? $order['currency'])) {
+            $this->log($order['id'], $via, 'amount-mismatch', $session);
+            return 'failed';
+        }
+        $this->log($order['id'], $via, 'PAID', $session);
+        $this->markPaid($order, 'np:' . $tx, $via);
+        return 'paid';
+    }
+
+    /**
+     * The reusable Nardopay link for this product at this price, made once. Nardopay prices
+     * links in the account currency, so a link in any other currency is refused (and not kept).
+     */
+    private function nardopayLink(array $product, int $cents, string $currency, ?string $imageUrl): string
+    {
+        $key = $product['id'] . '|' . $cents . '|' . $currency;
+        $row = $this->db->one('SELECT value FROM settings WHERE name = ?', [self::NARDOPAY_LINKS]);
+        $links = $row ? (json_decode((string) $row['value'], true) ?: []) : [];
+        if (!empty($links[$key])) return (string) $links[$key];
+
+        $link = $this->nardopay->createLink($product, $cents, $currency, rtrim($this->siteUrl, '/') . '/api/nardopay/webhook', $imageUrl);
+        if ($link['currency'] !== strtoupper($currency)) {
+            throw new \RuntimeException("The Nardopay account currency is {$link['currency']}, not $currency. Change it to $currency in the Nardopay dashboard (Settings).");
+        }
+        $this->db->transaction(function (Db $db) use ($key, $link) {
+            $row = $db->one('SELECT value FROM settings WHERE name = ?' . $db->forUpdate(), [self::NARDOPAY_LINKS]);
+            $all = $row ? (json_decode((string) $row['value'], true) ?: []) : [];
+            $all[$key] = $link['link_code'];
+            if ($row) $db->run('UPDATE settings SET value = ?, updated_at = ? WHERE name = ?', [json_encode($all), nowMs(), self::NARDOPAY_LINKS]);
+            else $db->run('INSERT INTO settings (name, value, updated_at) VALUES (?, ?, ?)', [self::NARDOPAY_LINKS, json_encode($all), nowMs()]);
+        });
+        return $link['link_code'];
     }
 
     /** Marks the order paid and grants what was bought, once. Returns true if this call did it. */
@@ -247,6 +378,7 @@ class Payments
             'amount' => $order['amount_cents'] / 100,
             'amountCents' => (int) $order['amount_cents'],
             'currency' => $order['currency'],
+            'provider' => ($order['provider'] ?? null) ?: 'linkwa',
             'status' => $order['status'],
             'test' => ($order['mode'] ?? 'sandbox') !== 'live',
             'invoiceNo' => $order['invoice_no'] ?? null,
