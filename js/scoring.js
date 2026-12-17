@@ -230,7 +230,6 @@ window.FF = window.FF || {};
       while (keys.length > 62) delete s.daily[keys.shift()];
       if (category) s.byCategory[category] = (s.byCategory[category] || 0) + 1;
       s.xp = (s.xp || 0) + 10;
-      if (s.gamesPlayed >= 10) this.unlock('tenGames');
       if (gameName) {
         s.recent = s.recent || [];
         s.recent.unshift({ id: gameId, name: gameName, at: Date.now() });
@@ -251,7 +250,6 @@ window.FF = window.FF || {};
       s.xp = (s.xp || 0) + Math.max(0, Math.round(o.xp || 0));
       if (o.quizCorrect != null) s.quizCorrect += o.quizCorrect;
       if (o.quizAnswered != null) s.quizAnswered += o.quizAnswered;
-      if (s.gamesPlayed >= 10) this.unlock('tenGames');
       this.save(s);
     },
 
@@ -259,7 +257,6 @@ window.FF = window.FF || {};
       const s = this.get();
       if (data.winnerName) {
         s.wins[data.winnerName] = (s.wins[data.winnerName] || 0) + 1;
-        if (Object.keys(s.wins).length >= 1 && (s.wins[data.winnerName] || 0) === 1) this.unlock('firstWin');
       }
       if (data.bestStreak) s.bestStreak = Math.max(s.bestStreak, data.bestStreak);
       if (data.fastest != null) s.fastest = s.fastest == null ? data.fastest : Math.min(s.fastest, data.fastest);
@@ -269,13 +266,13 @@ window.FF = window.FF || {};
       // The account owner's own result: wins against others and XP.
       const ranked = data.results || [];
       const meId = data.meId || 'me';
-      const me = ranked.filter(function (r) { return r && r.id === meId; })[0];
+      const me = ranked.filter(function (r) { return r && (r.isMe || r.id === meId); })[0];
       if (me) {
         // Half the game's points, rounded up, up to 50 (points are small now: no award is above 10).
         s.xp = (s.xp || 0) + Math.min(50, Math.ceil(Math.max(0, me.points || 0) / 2));
         const top = ranked[0];
         const tie = ranked.length > 1 && ranked[1].points === top.points;
-        if (ranked.length > 1 && top.id === meId && top.points > 0 && !tie) {
+        if (ranked.length > 1 && top === me && top.points > 0 && !tie) {
           s.myWins = (s.myWins || 0) + 1;
           s.xp += 25;
         }

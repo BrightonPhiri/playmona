@@ -38,3 +38,69 @@ test('medals: progress gives the next target', function () {
   const FF = fresh(); const s = FF.Stats.get(); s.gamesPlayed = 34; FF.Stats.save(s); FF.Medals.check();
   assertEqual(JSON.stringify(FF.Medals.progress('collector')), JSON.stringify({ step: 1, value: 34, target: 50 }));
 });
+
+/* ---------- Task 2: recording a game ---------- */
+function game(FF, rows, extra) {
+  FF.Stats.recordGamePlayed('guessIt', 'Guess It!', 'visual');
+  FF.Stats.recordResult({ results: rows, meId: 'me' });
+  return FF.Medals.recordGame(Object.assign({ gameId: 'guessIt', kind: 'visual', at: new Date(2026, 11, 17, 15).getTime(), results: rows, meId: 'me' }, extra || {}));
+}
+const ids = function (list) { return list.map(function (m) { return m.id + (m.step ? ':' + m.step : ''); }).sort().join(); };
+
+test('medals: someone else winning on my phone gives me no skill medal', function () {
+  const FF = fresh();
+  const got = game(FF, [{ id: 'tk', points: 9, bestStreak: 12 }, { id: 'me', points: 3, bestStreak: 2 }]);
+  assertEqual(ids(got), 'welcome');
+});
+
+test('medals: my own win and streak count', function () {
+  const FF = fresh();
+  const got = game(FF, [{ id: 'me', points: 9, bestStreak: 10, fastest: 800 }, { id: 'tk', points: 3 }]);
+  assertEqual(ids(got), 'fastest,hotStreak:2,welcome,winner:1');
+});
+
+test('medals: no row for me means playing medals only', function () {
+  const FF = fresh();
+  assertEqual(ids(game(FF, [{ id: 'teamA', points: 9, bestStreak: 20 }])), 'welcome');
+});
+
+test('medals: a room team row marked isMe counts as my win', function () {
+  const FF = fresh();
+  const rows = [{ id: 'teamRed', isMe: true, points: 9 }, { id: 'teamBlue', points: 4 }];
+  FF.Stats.recordGamePlayed('quizMix', 'Quiz Mix', 'quiz');
+  FF.Stats.recordResult({ results: rows, meId: 'uid-1' });
+  const got = FF.Medals.recordGame({ gameId: 'quizMix', kind: 'quiz', at: new Date(2026, 11, 17, 15).getTime(), results: rows, meId: 'uid-1', room: true });
+  assert(ids(got).indexOf('winner:1') !== -1, ids(got));
+});
+
+test('medals: room, host and daily counters', function () {
+  const FF = fresh();
+  game(FF, [{ id: 'me', points: 1 }], { room: true, host: true, daily: '2026-12-17' });
+  const s = FF.Stats.get();
+  assertEqual([s.roomGames, s.hostedGames, Object.keys(s.dailyDone).length].join(), '1,1,1');
+  assert(FF.Medals.earned().rooms && FF.Medals.earned().host && FF.Medals.earned().daily);
+});
+
+test('medals: day run counts days in a row and resets after a gap', function () {
+  const FF = fresh();
+  [15, 16, 17, 19].forEach(function (d) { game(FF, [{ id: 'me', points: 1 }], { at: new Date(2026, 11, d, 12).getTime() }); });
+  const s = FF.Stats.get();
+  assertEqual([s.bestDayRun, s.dayRunNow].join(), '3,1');
+  assertEqual(FF.Medals.earned().onARoll.step, 1);
+});
+
+test('medals: Perfect Round only in games that log wrong answers', function () {
+  const FF = fresh();
+  FF.Medals.PERFECT_GAMES.length = 0; FF.Medals.PERFECT_GAMES.push('bibleQuiz');
+  const row = { id: 'me', points: 5, correct: 6, wrong: 0 };
+  assertEqual(ids(game(FF, [row], { gameId: 'guessIt' })).indexOf('perfect'), -1);
+  assert(ids(game(FF, [row], { gameId: 'bibleQuiz' })).indexOf('perfect') !== -1);
+});
+
+test('medals: Game Night Champion needs me on top', function () {
+  const FF = fresh();
+  const lost = FF.Medals.recordGame({ gameId: 'gameNight', gameNight: true, results: [{ id: 'tk', points: 9 }, { id: 'me', points: 4 }], meId: 'me' });
+  assertEqual(ids(lost).indexOf('champion'), -1);
+  const won = FF.Medals.recordGame({ gameId: 'gameNight', gameNight: true, results: [{ id: 'me', points: 9 }, { id: 'tk', points: 4 }], meId: 'me' });
+  assert(ids(won).indexOf('champion') !== -1);
+});

@@ -29,6 +29,26 @@
     return ids && ids.length > 15 ? ids.length : 30;
   }
 
+  // Games that log wrong answers as well as right ones (Task 5 fills this): only there does
+  // "no wrong answers" mean a Perfect Round.
+  var PERFECT_GAMES = [];
+
+  // My row in a game's results: the row marked isMe (rooms, teams) or the one with my id.
+  function myRow(rows, meId) {
+    return (rows || []).filter(function (r) { return r && (r.isMe || (meId != null && r.id === meId)); })[0] || null;
+  }
+  // I won: alone on top with points, against at least one other row (the myWins rule).
+  function iWon(rows, me) {
+    rows = rows || [];
+    return !!me && rows.length > 1 && rows[0] === me && n(me.points) > 0 && n(rows[1].points) !== n(me.points);
+  }
+  function dayBefore(key) {
+    var p = key.split('-');
+    var d = new Date(+p[0], +p[1] - 1, +p[2], 12);
+    d.setDate(d.getDate() - 1);
+    return FF.Stats.dayKey(d);
+  }
+
   function M(id, kind, color, iconKey, name, how, more) {
     var m = { id: id, kind: kind, art: id, color: color, iconKey: iconKey,
       name: ['md_' + id, name], how: ['md_' + id + '_how', how] };
@@ -62,13 +82,13 @@
     M('hotStreak', 'skill', '#ef4444', 'fire', 'Hot Streak', 'Get answers right in a row in one game.',
       { steps: [5, 10, 20], unit: ['md_unitStreak', '{n} in a row'], count: function (s) { return n(s.myBestStreak); } }),
     M('fastest', 'skill', '#eab308', 'lightning', 'Fastest Finger', 'Give a right answer in under 1 second.',
-      { feat: function () { return false; } }),
+      { feat: function (f) { return !!f.me && n(f.me.fastest) > 0 && f.me.fastest < 1000; } }),
     M('perfect', 'skill', '#10b981', 'target', 'Perfect Round', 'Finish a game with no wrong answers.',
-      { feat: function () { return false; } }),
+      { feat: function (f) { return !!f.me && PERFECT_GAMES.indexOf(f.gameId) !== -1 && n(f.me.wrong) === 0 && n(f.me.correct) >= 5; } }),
     M('wordMaster', 'skill', '#8b5cf6', 'text-aa', 'Word Master', 'Find 15 words in one game.',
-      { feat: function () { return false; } }),
+      { feat: function (f) { return !!f.me && n(f.me.words) >= 15; } }),
     M('brainBox', 'skill', '#3b82f6', 'brain', 'Brain Box', 'Get 10 quiz answers right in one game.',
-      { feat: function () { return false; } }),
+      { feat: function (f) { return !!f.me && (f.kind === 'quiz' || f.kind === 'bible') && n(f.me.correct) >= 10; } }),
     M('topTen', 'skill', '#06b6d4', 'list-numbers', 'Top Ten', 'Get into the top 10 of a leaderboard.',
       { need: 1, count: function (s) { return s.bestBoardRank > 0 && s.bestBoardRank <= 10 ? 1 : 0; } }),
     M('numberOne', 'skill', '#f5b301', 'medal', 'Number One', 'Top a leaderboard.',
@@ -104,7 +124,7 @@
     M('daily', 'others', '#19c3f0', 'timer', 'Daily Player', 'Play the daily game on different days.',
       { steps: [1, 7, 30], unit: ['md_unitDaily', '{n} daily games'], count: function (s) { return size(s.dailyDone); } }),
     M('champion', 'others', '#f59e0b', 'crown', 'Game Night Champion', 'Win a full Game Night.',
-      { feat: function () { return false; } }),
+      { feat: function (f) { return !!f.gameNight && !!f.won; } }),
     M('partyTime', 'others', '#ff2f8f', 'confetti', 'Party Time', 'Play a game at a Celebration.',
       { need: 1, count: function (s) { return n(s.celebrationGames); } })
   ];
@@ -124,6 +144,7 @@
   FF.Medals = {
     KINDS: ['back', 'skill', 'explore', 'others'],
     LIST: LIST,
+    PERFECT_GAMES: PERFECT_GAMES,
 
     find: function (id) { return BY_ID[id] || null; },
     stepsOf: stepsOf,
@@ -159,6 +180,36 @@
       });
       if (out.length) FF.Stats.save(s);
       return out;
+    },
+
+    /* One finished game, after FF.Stats.recordGamePlayed / recordResult have saved.
+       facts = { gameId, kind, at, room, host, live, daily, celebration, gameNight, results, meId }.
+       Bumps the medal counters, then checks every medal. */
+    recordGame: function (facts) {
+      facts = Object.assign({}, facts || {});
+      facts.at = facts.at || Date.now();
+      var rows = facts.results || [];
+      facts.me = myRow(rows, facts.meId);
+      facts.won = iWon(rows, facts.me);
+      var s = FF.Stats.get();
+      if (facts.gameId && !facts.gameNight) {
+        s.byGame = s.byGame || {};
+        s.byGame[facts.gameId] = n(s.byGame[facts.gameId]) + 1;
+      }
+      var today = FF.Stats.dayKey(new Date(facts.at));
+      if (s.lastDay !== today) {
+        s.dayRunNow = s.lastDay && s.lastDay === dayBefore(today) ? n(s.dayRunNow) + 1 : 1;
+        s.lastDay = today;
+        s.bestDayRun = Math.max(n(s.bestDayRun), s.dayRunNow);
+      }
+      if (facts.room) s.roomGames = n(s.roomGames) + 1;
+      if (facts.room && facts.host) s.hostedGames = n(s.hostedGames) + 1;
+      if (facts.live && facts.won) s.liveWins = n(s.liveWins) + 1;
+      if (facts.daily) { s.dailyDone = s.dailyDone || {}; s.dailyDone[facts.daily] = 1; }
+      if (facts.celebration) s.celebrationGames = n(s.celebrationGames) + 1;
+      if (facts.me) s.myBestStreak = Math.max(n(s.myBestStreak), n(facts.me.bestStreak));
+      FF.Stats.save(s);
+      return this.check(facts);
     },
 
     // How far along a medal is: { step: 0..3, value, target } (target null when done or a one-off).
