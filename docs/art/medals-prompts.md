@@ -160,3 +160,25 @@ Use the image generation capability to redo these medal faces for PlayMona, in t
 
 1. <id>: <what was wrong, and the description from its sheet>
 ```
+
+## Redo sheet 6 (2026-12-17: the first one came back sliced by see-through stripes, with every disc cut off at the right and bottom)
+
+```
+Use the image generation capability to generate 1 picture sheet of medal faces for the PlayMona gaming platform, matching the set already made: a round glossy 3D cartoon medal face, a full circle disc in the colour given, one bold symbol about 60 percent of the disc, soft light from the top left, NO outer rim or ring, no text, friendly and kid-safe, original designs only.
+
+LAYOUT (important: Claude cuts the sheet into 4 separate pictures)
+
+1. One square image, 1024 x 1024.
+2. Exactly 4 medal discs in an even grid of 2 columns and 2 rows, in the numbered order (row 1 left to right, then row 2).
+3. Each disc is a COMPLETE circle, about 400 pixels across, centred in its 512 x 512 quarter. No part of any disc or symbol is cut off by the image edge.
+4. Leave at least 50 pixels of empty background between discs and between every disc and the image edge.
+5. Do not draw any lines, stripes, gaps, dividers or grid marks across the image or through the discs. Each disc is one whole unbroken picture.
+6. Background: fully transparent if the image tool supports it. Otherwise a perfectly flat, plain pure white (#FFFFFF) background with no gradient, texture, vignette or shadow.
+
+SHEET medals-6 (Playing with others). Save it as assets/playmona_assets/medals/sheets/medals-6.png, replacing the old one.
+
+1. challengeBeaten: green disc: a rocket bursting through a paper target
+2. daily: sky blue disc: a calendar page with a smiling sun on it
+3. champion: amber disc: a royal crown on a red cushion
+4. partyTime: pink disc: a bunch of three balloons beside a small cake
+```
