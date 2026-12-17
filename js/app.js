@@ -2640,7 +2640,7 @@ window.FF = window.FF || {};
         icon: 'trash',
         onConfirm: function () {
           ['teams', 'favorites', 'recents'].forEach(function (k) { FF.Storage.set(k, k === 'teams' ? { enabled: false, count: 2, teams: FF.Teams.build(2) } : []); });
-          FF.Storage.set('stats', FF.Stats.defaultStats());
+          FF.Storage.set('stats', Object.assign(FF.Stats.defaultStats(), { resetAt: Date.now() }));
           FF.Players.reset();
           FF.App.session = { games: 0, wins: {}, totalPoints: 0, players: {} };
           FF.UI.toast(t('resetDone', 'Stats and players reset'));

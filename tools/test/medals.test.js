@@ -104,3 +104,42 @@ test('medals: Game Night Champion needs me on top', function () {
   const won = FF.Medals.recordGame({ gameId: 'gameNight', gameNight: true, results: [{ id: 'me', points: 9 }, { id: 'tk', points: 4 }], meId: 'me' });
   assert(ids(won).indexOf('champion') !== -1);
 });
+
+/* ---------- Task 3: migration and sync ---------- */
+test('medals: migration keeps old medals and back-fills quietly, once', function () {
+  const FF = fresh(); const s = FF.Stats.get();
+  s.achievements = ['firstWin', 'streak10', 'explorer']; s.gamesPlayed = 60; s.myWins = 12; FF.Stats.save(s);
+  assertEqual(FF.Medals.migrate(), true);
+  const e = FF.Medals.earned();
+  assertEqual([e.winner.step, e.hotStreak.step, !!e.kind_world, e.collector.step].join(), '2,2,true,2');
+  assertEqual(e.kind_world.at, 0);
+  assertEqual(FF.Medals.migrate(), false);
+});
+
+test('medals: migration back-fills days in a row and daily games', function () {
+  const FF = fresh(); const s = FF.Stats.get();
+  s.daily = { '2026-12-01': 1, '2026-12-02': 2, '2026-12-03': 1, '2026-12-04': 1, '2026-12-06': 1 }; FF.Stats.save(s);
+  FF.Storage.set('dailyLog', { '2026-12-01': { score: 4 }, '2026-12-02': { score: 2 } });
+  FF.Medals.migrate();
+  const after = FF.Stats.get();
+  assertEqual([after.bestDayRun, Object.keys(after.dailyDone).length].join(), '4,2');
+  assertEqual([FF.Medals.earned().onARoll.step, FF.Medals.earned().daily.step].join(), '1,1');
+});
+
+test('medals: two devices keep both sets of medals', function () {
+  const FF = fresh();
+  const a = { gamesPlayed: 5, medals: { winner: { at: 300, step: 1, steps: { 1: 300 } } } };
+  const b = { gamesPlayed: 9, medals: { winner: { at: 100, step: 1, steps: { 1: 100 } }, collector: { at: 200, step: 2, steps: { 1: 150, 2: 200 } } } };
+  const m = FF.Medals.mergeStats(a, b);
+  assertEqual(m.gamesPlayed, 9);
+  assertEqual([m.medals.winner.at, m.medals.collector.step, m.medals.collector.steps[1]].join(), '100,2,150');
+  assert(FF.Medals.sameStats(m, FF.Medals.mergeStats(b, a)), 'same either way round');
+});
+
+test('medals: a reset on one device is not undone by the other device', function () {
+  const FF = fresh();
+  const old = { gamesPlayed: 40, medals: { collector: { at: 1, step: 1, steps: { 1: 1 } } } };
+  const reset = { gamesPlayed: 0, resetAt: 5000, medals: {} };
+  assert(FF.Medals.sameStats(FF.Medals.mergeStats(old, reset), reset), 'reset wins from the server');
+  assert(FF.Medals.sameStats(FF.Medals.mergeStats(reset, old), reset), 'reset wins from this device');
+});

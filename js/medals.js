@@ -132,6 +132,40 @@
   var BY_ID = {};
   LIST.forEach(function (m) { BY_ID[m.id] = m; });
 
+  // The 11 medals from before December 2026: [new id, ladder step or null].
+  var OLD_IDS = {
+    firstWin: ['winner', 1], tenGames: ['collector', 1], streak5: ['hotStreak', 1], streak10: ['hotStreak', 2],
+    fastest: ['fastest', null], wordMaster: ['wordMaster', null], brainBox: ['brainBox', null],
+    explorer: ['kind_world', null], creative: ['kind_creative', null], perfect: ['perfect', null], champion: ['champion', null]
+  };
+
+  // Gives medal id (up to step, for a ladder) dated at, keeping anything already there.
+  function give(s, id, step, at) {
+    var have = s.medals[id];
+    if (!step) { if (!have) s.medals[id] = { at: at }; return; }
+    var rec = have || { at: at, step: 0, steps: {} };
+    rec.steps = rec.steps || {};
+    for (var i = n(rec.step) + 1; i <= step; i++) rec.steps[i] = at;
+    rec.step = Math.max(n(rec.step), step);
+    s.medals[id] = rec;
+  }
+
+  // One medal from two devices: the highest step and the earliest date of each step.
+  function joinMedal(x, y) {
+    if (!x) return y;
+    if (!y) return x;
+    var out = { at: Math.min(n(x.at), n(y.at)) };
+    if (x.step || y.step) {
+      out.step = Math.max(n(x.step), n(y.step));
+      out.steps = {};
+      var sx = x.steps || {}, sy = y.steps || {};
+      Object.keys(Object.assign({}, sx, sy)).sort().forEach(function (k) {
+        out.steps[k] = sx[k] == null ? sy[k] : sy[k] == null ? sx[k] : Math.min(sx[k], sy[k]);
+      });
+    }
+    return out;
+  }
+
   function stepsOf(m) { return m.steps.map(function (x) { return x === 'all' ? everyGame() : x; }); }
 
   function reachedStep(m, s) {
@@ -211,6 +245,53 @@
       FF.Stats.save(s);
       return this.check(facts);
     },
+
+    /* Once per account (flag medalsV1, like FF.PointsV2): old medal ids carry over (date 0 =
+       "before December 2026"), days-in-a-row and daily games are read from saved history, and
+       every medal the stats already qualify for is given. Quiet: nothing is shown. */
+    migrate: function () {
+      if (!FF.Storage || FF.Storage.get('medalsV1', false)) return false;
+      var s = FF.Stats.get();
+      s.medals = s.medals || {};
+      (s.achievements || []).forEach(function (old) {
+        var to = OLD_IDS[old];
+        if (to) give(s, to[0], to[1], 0);
+      });
+      var days = Object.keys(s.daily || {}).filter(function (k) { return s.daily[k]; }).sort();
+      var run = 0, prev = null;
+      days.forEach(function (k) {
+        run = prev && dayBefore(k) === prev ? run + 1 : 1;
+        prev = k;
+        s.bestDayRun = Math.max(n(s.bestDayRun), run);
+      });
+      if (prev && !s.lastDay) { s.lastDay = prev; s.dayRunNow = run; }
+      var log = FF.Storage.get('dailyLog', {}) || {};
+      s.dailyDone = s.dailyDone || {};
+      Object.keys(log).forEach(function (k) { s.dailyDone[k] = 1; });
+      FF.Stats.save(s);
+      this.check();
+      FF.Storage.set('medalsV1', true);
+      return true;
+    },
+
+    /* Sync: the copy with more games played wins for every stat, and the medals of both
+       copies are combined (highest step, earliest date), so no device loses a medal. */
+    mergeStats: function (local, remote) {
+      if (!local || typeof local !== 'object') return remote;
+      if (!remote || typeof remote !== 'object') return local;
+      // "Reset stats" clears every device: the copy reset last wins outright.
+      if (n(local.resetAt) !== n(remote.resetAt)) return n(local.resetAt) > n(remote.resetAt) ? local : remote;
+      var base = n(remote.gamesPlayed) >= n(local.gamesPlayed) ? remote : local;
+      var out = Object.assign({}, base);
+      var a = local.medals || {}, b = remote.medals || {};
+      var medals = {};
+      Object.keys(Object.assign({}, a, b)).sort().forEach(function (id) {
+        medals[id] = joinMedal(a[id], b[id]);
+      });
+      out.medals = medals;
+      return out;
+    },
+    sameStats: function (x, y) { return JSON.stringify(x) === JSON.stringify(y); },
 
     // How far along a medal is: { step: 0..3, value, target } (target null when done or a one-off).
     progress: function (id) {
