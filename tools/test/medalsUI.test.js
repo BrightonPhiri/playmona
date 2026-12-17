@@ -136,3 +136,19 @@ test('medals strip: earned first and a See all link to the medals page', functio
   all.dispatch('click');
   assertEqual(went, 'medals');
 });
+
+test('medal pictures: every cut picture is in the asset manifest and named after a medal', function () {
+  const fs = require('fs');
+  const path = require('path');
+  const dir = path.join(__dirname, '..', '..', 'assets', 'images', 'medals');
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(function (f) { return /\.webp$/.test(f); }) : [];
+  const FF = loadFF(FILES.concat(['js/data/assetManifest.js']));
+  const man = (FF.AssetManifest && FF.AssetManifest.medals) || {};
+  const arts = FF.Medals.LIST.map(function (m) { return m.art; });
+  files.forEach(function (f) {
+    const id = f.replace(/\.webp$/, '');
+    assert(arts.indexOf(id) !== -1, f + ' is a medal');
+    assert(man[id], f + ' is in the manifest');
+  });
+  assertEqual(Object.keys(man).length, files.length, 'no manifest entry without a file');
+});

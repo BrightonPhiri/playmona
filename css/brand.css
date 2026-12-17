@@ -389,7 +389,8 @@ body.auth-open #app { display: none; }
 .medal-pic--sm { --size: 40px; }
 .medal-pic--lg { --size: 112px; }
 .medal-pic__icon { display: inline-flex; font-size: calc(var(--size) * 0.46); }
-.medal-pic__img { width: 100%; height: 100%; object-fit: cover; }
+/* The cut pictures keep a small clear margin round the disc (224 of 256 px): scaled so the disc meets the rim. */
+.medal-pic__img { width: 100%; height: 100%; object-fit: cover; transform: scale(1.15); }
 .medal-pic.is-locked { background: var(--surface-3); border-color: var(--border-strong); color: var(--muted); box-shadow: none; }
 /* room.css fades any .is-locked to 0.45; a locked medal is already grey, so keep it readable. */
 .medal-pic.is-locked, .medals-item.is-locked { opacity: 1; }
