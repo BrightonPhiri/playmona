@@ -871,7 +871,7 @@ window.FF = window.FF || {};
       played.push({ item: item, ok: res.ok, given: given, res: res, who: entity });
       if (res.points > 0 || res.ok) {
         if (res.ok) { st.right++; totals.right++; if (st.fastest == null || ms < st.fastest) st.fastest = ms; }
-        api.scoring.add(entity.id, res.points, res.ok ? { correct: true, fastest: ms / 1000 } : null);
+        api.scoring.add(entity.id, res.points, res.ok ? { correct: true, fastest: ms / 1000 } : { wrong: true });
       } else {
         api.scoring.add(entity.id, 0, { wrong: true });
       }
@@ -1091,17 +1091,13 @@ window.FF = window.FF || {};
         best = Math.max(best, turn.best[id] || 0);
         if (stats[id].fastest != null && (fastest == null || stats[id].fastest < fastest)) fastest = stats[id].fastest / 1000;
       });
-      var ach = [];
-      if (best >= 5) ach.push('streak5');
-      if (best >= 10) ach.push('streak10');
-      if (cfg.mode !== 'sprint' && totals.played > 0 && totals.right === totals.played) ach.push('perfect');
       var shown = {};
       scorers.forEach(function (e) { shown[e.id] = { right: stats[e.id].right, played: stats[e.id].played, best: turn.best[e.id] || 0 }; });
       var check = [];
       played.forEach(function (p) { if (!p.sprint && !p.ok) check.push({ item: p.item, who: p.who }); });
       api.end({
         results: (res && res.results) || [], winnerId: res ? res.winnerId : null, bestStreak: best, fastest: fastest,
-        quizCorrect: totals.right, quizAnswered: totals.played, achievements: ach,
+        quizCorrect: totals.right, quizAnswered: totals.played,
         summary: endSummary(cfg, totals, scorers, shown, check)
       });
     }

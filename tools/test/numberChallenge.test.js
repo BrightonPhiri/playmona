@@ -706,3 +706,8 @@ test('numberChallenge: replay plays the saved setup', () => {
   def.start({ config: { replay: true, scorers: [{ id: 'p1', name: 'Ann' }] }, shell: {}, def: { id: 'numberChallenge' } });
   assertEqual([seen && seen.key, seen && seen.sanitize === FF.NumberChallengeRules.sanitize], ['numberChallenge:setup:v1', true]);
 });
+
+test('nc medals: a partly right answer counts as wrong, so it is never a Perfect Round', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'js', 'games', 'numberChallenge.js'), 'utf8');
+  assert(/res\.ok \? \{ correct: true, fastest: ms \/ 1000 \} : \{ wrong: true \}/.test(src), 'partial points are scored with wrong: true');
+});

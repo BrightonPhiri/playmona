@@ -360,7 +360,7 @@ window.FF = window.FF || {};
         if (v.phase === 'starting') screenStarting();
         else if (v.phase === 'question') screenQuestion();
         else if (v.phase === 'reveal') screenReveal();
-        else if (v.phase === 'ended') screenEnded();
+        else if (v.phase === 'ended') { screenEnded(); if (FF.Celebrate.medalPlayed) FF.Celebrate.medalPlayed(v.runId); }
       } else {
         refresh();
         fillStrip();

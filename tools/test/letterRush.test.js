@@ -102,7 +102,7 @@ function playBoard(animations, seconds) {
     });
     enter.dispatch('click');
   }
-  return { root, spell, tick: (rem) => tick && tick(rem) };
+  return { root, spell, tick: (rem) => tick && tick(rem), api };
 }
 
 test('letterRush: a found word rises as +points, the rush word gets a banner', async () => {
@@ -153,4 +153,30 @@ test('letterRush: celebrations never take a tap', () => {
   const css = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'css/games.css'), 'utf8');
   assert(/\.lr-fx \{[^}]*pointer-events: none/.test(css), 'the layer lets taps through');
   assert(/prefers-reduced-motion[^@]*\.lr-pop \{ display: none; \}/.test(css), 'reduced motion drops the pop');
+});
+
+function findText(node, text) {
+  if (!node) return null;
+  if (typeof node !== 'string' && node.tagName === 'BUTTON' && txt(node).indexOf(text) !== -1) return node;
+  const kids = node.children || [];
+  for (let i = 0; i < kids.length; i++) { const f = typeof kids[i] === 'string' ? null : findText(kids[i], text); if (f) return f; }
+  return null;
+}
+
+test('letterRush: each player row carries the words found (Word Master medal)', async () => {
+  const g = playBoard(false, 60);
+  let ended = null;
+  g.api.scoring.results = function () { return { results: [{ id: 'me', name: 'Me', points: 10 }], winnerId: 'me' }; };
+  g.api.end = function (r) { ended = r; };
+  g.spell('plane');
+  await wait(50);
+  g.spell('slate');
+  await wait(50);
+  all(g.root, 'lr-done')[0].dispatch('click');
+  await wait(50);
+  const btn = findText(g.root, 'See results');
+  assert(btn, 'a See results button after time is up');
+  btn.dispatch('click');
+  assert(ended, 'the game ended');
+  assertEqual(ended.results[0].words, 2);
 });

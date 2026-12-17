@@ -34,6 +34,13 @@ window.FF = window.FF || {};
       },
       same: function (a, b) { return FF.MissionTrail.Progress.same(a, b); }
     },
+    // Stats: the copy with more games played wins, and medals from both are kept (js/medals.js).
+    stats: {
+      merge: function (local, remote) {
+        return FF.Medals && FF.Medals.mergeStats ? FF.Medals.mergeStats(local, remote) : null;
+      },
+      same: function (a, b) { return FF.Medals.sameStats(a, b); }
+    },
     // Bottle Recall keeps each stage's best stars and each timed best (js/bottlerecall/progress.js).
     bottleRecall: {
       merge: function (local, remote) {

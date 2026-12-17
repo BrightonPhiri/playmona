@@ -1019,16 +1019,23 @@ window.FF = window.FF || {};
         Object.keys(all).forEach(function (n) {
           Object.keys((all[n] && all[n].answers) || {}).forEach(function (uid) { played[uid] = true; });
         });
+        const facts = flow._roomAnswerFacts(all);
         return flow._markMe(FF.Room.racePlayers().filter(function (p) {
           return p.online || scores[p.uid] || played[p.uid] || p.uid === room.uid;
         }).map(function (p) {
+          const f = facts[p.uid] || { correct: 0, wrong: 0, bestStreak: 0, fastest: null };
           return {
             id: p.uid,
             uid: p.uid,
             name: p.name,
             avatar: p.avatar,
             color: p.color,
-            points: scores[p.uid] || 0
+            points: scores[p.uid] || 0,
+            // Each player's own figures, for medals (js/medals.js): rows elsewhere carry them too.
+            correct: f.correct,
+            wrong: f.wrong,
+            bestStreak: f.bestStreak,
+            fastest: f.fastest
           };
         }).sort(function (a, b) { return b.points - a.points; }));
       }
@@ -1036,6 +1043,32 @@ window.FF = window.FF || {};
       // A room-enabled game that did not open a Race session must not
       // erase the points it tracked through the normal scoring API.
       return flow._markMe((FF.Scoring.results().results || []).slice());
+    },
+
+    /* Right, wrong, best streak and fastest right answer (seconds) per uid from a room's rounds.
+       A round with no answer from a player ends their streak. */
+    _roomAnswerFacts: function (rounds) {
+      const out = {};
+      const order = Object.keys(rounds || {}).map(Number).filter(function (n) { return !isNaN(n); }).sort(function (a, b) { return a - b; });
+      const run = {};
+      order.forEach(function (n) {
+        const answers = (rounds[n] && rounds[n].answers) || {};
+        Object.keys(run).forEach(function (uid) { if (!answers[uid]) run[uid] = 0; });
+        Object.keys(answers).forEach(function (uid) {
+          const a = answers[uid] || {};
+          const f = out[uid] = out[uid] || { correct: 0, wrong: 0, bestStreak: 0, fastest: null };
+          if (a.correct) {
+            f.correct++;
+            run[uid] = (run[uid] || 0) + 1;
+            if (run[uid] > f.bestStreak) f.bestStreak = run[uid];
+            if (typeof a.ms === 'number' && a.ms > 0 && (f.fastest == null || a.ms / 1000 < f.fastest)) f.fastest = a.ms / 1000;
+          } else {
+            f.wrong++;
+            run[uid] = 0;
+          }
+        });
+      });
+      return out;
     },
 
     _roomSnapshotMatches: function (snapshot, cur) {
@@ -1121,6 +1154,7 @@ window.FF = window.FF || {};
       if (cur.config.variation === 'display') {
         FF.Stats.recordGamePlayed(cur.def.id, cur.def.name, cur.def.category);
         FF.Recents.add(cur.def.id, cur.def.name);
+        this._recordMedals(cur, { results: [] });
         if (typeof FF.App !== 'undefined' && FF.App.onGameEnded) FF.App.onGameEnded({ results: [] });
         this.showDisplayResults(results);
         return;
@@ -1142,10 +1176,15 @@ window.FF = window.FF || {};
           }
           if (flow.current !== cur) return;
           const ranked = flow._markMe(snapshot.ranked || []);
-          const myUid = FF.Room.current() && FF.Room.current().uid;
+          const roomNow = FF.Room.current() || {};
+          const myUid = roomNow.uid;
           FF.Stats.recordResult({ results: ranked, meId: myUid });
+          const newMedals = flow._recordMedals(cur, {
+            results: ranked, meId: myUid, room: true, host: !!roomNow.isHost,
+            live: !!(FF.Medals && FF.Medals.isLiveRoom && FF.Medals.isLiveRoom(roomNow.code))
+          });
           if (typeof FF.App !== 'undefined' && FF.App.onGameEnded) FF.App.onGameEnded({ results: ranked });
-          flow.showResults({ results: ranked, room: true, title: FF.t('gameComplete', 'Game complete!'), summary: mySummary, xp: flow._xpGained(xpBeforeRoom) });
+          flow.showResults({ results: ranked, room: true, title: FF.t('gameComplete', 'Game complete!'), summary: mySummary, xp: flow._xpGained(xpBeforeRoom), newMedals: newMedals });
         }).catch(function (err) {
           cur.roomEnding = false;
           if (window.console) console.error('[FF.Room results]', err);
@@ -1178,7 +1217,7 @@ window.FF = window.FF || {};
           results: results.results
         });
       }
-      if (results.achievements) results.achievements.forEach(function (a) { FF.Stats.unlock(a); });
+      results.newMedals = this._recordMedals(cur, { results: results.results, meId: 'me' });
       results.xp = this._xpGained(xpBefore);
       // A server-scored game (WordShift) sends its own leaderboard places.
       if (results.summary && results.summary.places && typeof results.summary.places.then === 'function') results.places = results.summary.places;
@@ -1234,6 +1273,25 @@ window.FF = window.FF || {};
         return;
       }
       this.showResults(results);
+    },
+
+    /* Hands one finished game to the medal checker (js/medals.js) and returns the new medals.
+       extra = { results, meId, room, host, live }. Medals never stop a game from ending. */
+    _recordMedals: function (cur, extra) {
+      if (!FF.Medals || !FF.Medals.recordGame || !cur || !cur.def) return [];
+      const config = cur.config || {};
+      try {
+        return FF.Medals.recordGame(Object.assign({
+          gameId: cur.def.id,
+          kind: cur.def.category,
+          at: Date.now(),
+          daily: config.daily || null,
+          celebration: !!config.celebration
+        }, extra || {})) || [];
+      } catch (e) {
+        if (window.console) console.error('[FF.Medals]', e);
+        return [];
+      }
     },
 
     // XP now, and what a game added: { gained, total } for the end screen, or null.
@@ -1359,13 +1417,19 @@ window.FF = window.FF || {};
         ranked: results.results || [],
         summary: results.summary || null,
         xp: results.xp || null,
+        newMedals: results.newMedals || [],
         placesPending: !!places,
         gameId: def.id,
         note: note,
         actions: actions
       });
       if (places) {
-        places.then(function (lines) { view.setPlaces(lines); }, function () { view.setPlaces(null); });
+        places.then(function (lines) {
+          // A leaderboard place can earn Top Ten or Number One.
+          const ranks = (lines || []).map(function (p) { return p && p.rank; }).filter(function (r) { return r > 0; });
+          if (ranks.length && FF.Medals && FF.Medals.note) FF.Medals.note('boardPlace', { rank: Math.min.apply(null, ranks) });
+          view.setPlaces(lines);
+        }, function () { view.setPlaces(null); });
       }
 
       if (inRoom) {
@@ -1781,6 +1845,8 @@ window.FF = window.FF || {};
 
     onGameEnd: function (results) {
       const s = this.state;
+      // The round's own end screen is skipped in a Game Night, so its new medals show as a banner.
+      if (results.newMedals && results.newMedals.length && FF.MedalsUI && FF.MedalsUI.banner) FF.MedalsUI.banner(results.newMedals);
       const ranked = results.results || [];
       ranked.forEach(function (r) { if (r.id in s.totals) s.totals[r.id] += r.points; });
       s.index++;
@@ -1842,9 +1908,20 @@ window.FF = window.FF || {};
         }),
         winnerId: standings[0].id
       };
-      FF.Stats.unlock('champion');
+      results.newMedals = this._medals(results.results);
       this.state = null;
       FF.GameFlow.showResults(results);
+    },
+
+    // A finished Game Night: Game Night Champion when the account's own player ('me') wins it.
+    _medals: function (rows) {
+      if (!FF.Medals || !FF.Medals.recordGame) return [];
+      try {
+        return FF.Medals.recordGame({ gameId: 'gameNight', gameNight: true, at: Date.now(), results: rows, meId: 'me' }) || [];
+      } catch (e) {
+        if (window.console) console.error('[FF.Medals]', e);
+        return [];
+      }
     },
 
     tieBreak: function (a, b) {
@@ -1880,12 +1957,14 @@ window.FF = window.FF || {};
       // award tie-break winner one point to settle
       if (winner) s.totals[winner.id] = (s.totals[winner.id] || 0) + 1;
       this.state = null;
-      FF.Stats.unlock('champion');
+      // Sorted again: the tie-break point can move its winner up.
+      const rows = standings.map(function (p) {
+        return { id: p.id, name: p.name, avatar: p.avatar, photo: p.photo, color: p.color, points: s.totals[p.id] || 0 };
+      }).sort(function (x, y) { return y.points - x.points; });
       FF.GameFlow.showResults({
         title: FF.t('gameNightDone', 'Game night champion!'),
-        results: standings.map(function (p) {
-          return { id: p.id, name: p.name, avatar: p.avatar, photo: p.photo, color: p.color, points: s.totals[p.id] || 0 };
-        })
+        results: rows,
+        newMedals: this._medals(rows)
       });
     },
 

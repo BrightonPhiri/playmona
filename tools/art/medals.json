@@ -1,0 +1,190 @@
+{
+  "game": "medals",
+  "prompts": "docs/art/medals-prompts.md",
+  "source": "assets/playmona_assets/medals",
+  "ids": [],
+  "sets": [],
+  "cards": {
+    "to": "assets/images/medals/{id}.webp",
+    "size": 256,
+    "max_kb": 20,
+    "cols": 3,
+    "rows": 2
+  },
+  "sheets": [
+    {
+      "file": "sheets/medals-1.png",
+      "title": "Coming back",
+      "items": [
+        [
+          "welcome",
+          "green disc: a friendly waving hand with three small sparkles"
+        ],
+        [
+          "collector",
+          "royal blue disc: a chunky game controller"
+        ],
+        [
+          "onARoll",
+          "orange disc: a bold flame rising from a small rolling wheel"
+        ],
+        [
+          "levelUp",
+          "purple disc: a big star with an upward arrow behind it"
+        ],
+        [
+          "earlyBird",
+          "sunny yellow disc: a cheerful little bird in front of a rising sun"
+        ],
+        [
+          "nightOwl",
+          "deep indigo disc: a cute round owl beside a crescent moon and two stars"
+        ]
+      ]
+    },
+    {
+      "file": "sheets/medals-2.png",
+      "title": "Skill",
+      "items": [
+        [
+          "winner",
+          "amber disc: a shiny trophy cup"
+        ],
+        [
+          "hotStreak",
+          "red disc: a fiery comet streaking diagonally"
+        ],
+        [
+          "fastest",
+          "yellow disc: a lightning bolt across a small stopwatch"
+        ],
+        [
+          "perfect",
+          "emerald disc: a round target with an arrow in the bullseye"
+        ],
+        [
+          "wordMaster",
+          "violet disc: a quill pen writing a curly ribbon of ink"
+        ],
+        [
+          "brainBox",
+          "blue disc: a cute pink brain with a glowing lightbulb above it"
+        ]
+      ]
+    },
+    {
+      "file": "sheets/medals-3.png",
+      "title": "Skill and exploring",
+      "items": [
+        [
+          "topTen",
+          "cyan disc: a three-step winners podium"
+        ],
+        [
+          "numberOne",
+          "gold disc: a first-place rosette ribbon with a star in the middle"
+        ],
+        [
+          "curious",
+          "teal disc: a big magnifying glass with a sparkle in the lens"
+        ],
+        [
+          "kind_words",
+          "violet disc: a wizard hat with a quill tucked in the band"
+        ],
+        [
+          "kind_quiz",
+          "blue disc: a big question mark (the only symbol allowed) above a lightbulb"
+        ],
+        [
+          "kind_memory",
+          "orange disc: two matching cards flipping over, one face up showing a heart"
+        ]
+      ]
+    },
+    {
+      "file": "sheets/medals-4.png",
+      "title": "Exploring",
+      "items": [
+        [
+          "kind_numbers",
+          "cyan disc: a colourful abacus"
+        ],
+        [
+          "kind_reaction",
+          "red disc: a pointing finger tapping a button, with motion lines"
+        ],
+        [
+          "kind_visual",
+          "green disc: a pair of binoculars"
+        ],
+        [
+          "kind_bible",
+          "purple disc: an open book with a soft glow and a small white dove above it"
+        ],
+        [
+          "kind_world",
+          "teal disc: a globe with a paper plane circling it"
+        ],
+        [
+          "kind_party",
+          "yellow disc: a party popper bursting with confetti"
+        ]
+      ]
+    },
+    {
+      "file": "sheets/medals-5.png",
+      "title": "Exploring and playing with others",
+      "items": [
+        [
+          "kind_creative",
+          "pink disc: a paint palette with a brush"
+        ],
+        [
+          "rooms",
+          "blue disc: three friendly round game pieces side by side"
+        ],
+        [
+          "host",
+          "purple disc: a small house with its front door open"
+        ],
+        [
+          "liveWinner",
+          "hot pink disc: a globe with signal waves and a small lightning bolt"
+        ],
+        [
+          "challenger",
+          "orange disc: a pennant flag planted on a little hill"
+        ],
+        [
+          "goldenTicket",
+          "golden disc: a golden ticket with a star on it"
+        ]
+      ]
+    },
+    {
+      "file": "sheets/medals-6.png",
+      "title": "Playing with others",
+      "cols": 2,
+      "rows": 2,
+      "items": [
+        [
+          "challengeBeaten",
+          "green disc: a rocket bursting through a paper target"
+        ],
+        [
+          "daily",
+          "sky blue disc: a calendar page with a smiling sun on it"
+        ],
+        [
+          "champion",
+          "amber disc: a royal crown on a red cushion"
+        ],
+        [
+          "partyTime",
+          "pink disc: a bunch of three balloons beside a small cake"
+        ]
+      ]
+    }
+  ]
+}

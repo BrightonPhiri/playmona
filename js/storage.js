@@ -27,7 +27,8 @@ window.FF = window.FF || {};
     'reduceMotion', 'iconStyle', 'devRooms', 'devAuth', 'devAccounts',
     'roomIdentity', 'migratedFromFamilyFun', 'migratedFromPlayMora', 'legacyClaimedBy', 'lastTab',
     'guestId', 'guestProfile', 'guestUpgrade', 'playerCount', 'installDismissed', 'devCloud',
-    'gameConfig', 'installTracked', 'installPending', 'trackSeen', 'guestNumber', 'visitorId', 'visitDay'
+    'gameConfig', 'installTracked', 'installPending', 'trackSeen', 'guestNumber', 'visitorId', 'visitDay',
+    'medalInbox'   // Celebration phone games -> medals (js/medals.js drainInbox)
   ];
 
   FF.Storage = {

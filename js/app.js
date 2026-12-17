@@ -89,7 +89,7 @@ window.FF = window.FF || {};
   // Screens behind an admin on/off switch (Site > Online features in the admin portal).
   var VIEW_SWITCH = { daily: 'daily', challenges: 'challenge', challenge: 'challenge', celebrations: 'celebrations', celebrationNew: 'celebrations', celebration: 'celebrations', celebrationGame: 'celebrations', leaderboard: 'leaderboard' };
   // Which main destination a view belongs to (for nav highlighting).
-  var NAV_OF = { home: 'home', gamenight: 'home', games: 'games', online: 'online', daily: 'online', challenges: 'online', challenge: 'online', celebrations: 'online', celebrationNew: 'online', celebration: 'online', celebrationGame: 'online', leaderboard: 'leaderboard', plus: 'profile', profile: 'profile', settings: 'profile', credits: 'profile', about: 'profile' };
+  var NAV_OF = { home: 'home', gamenight: 'home', games: 'games', online: 'online', daily: 'online', challenges: 'online', challenge: 'online', celebrations: 'online', celebrationNew: 'online', celebration: 'online', celebrationGame: 'online', leaderboard: 'leaderboard', medals: 'profile', plus: 'profile', profile: 'profile', settings: 'profile', credits: 'profile', about: 'profile' };
   // The phone's bottom bar shows this many buttons; with more sections it shows one fewer plus "More".
   var TABBAR_MAX = 5;
 
@@ -455,6 +455,7 @@ window.FF = window.FF || {};
       Object.keys(FF.Social.views).forEach(function (k) { views[k] = FF.Social.views[k]; });
       if (FF.Plus) Object.keys(FF.Plus.views).forEach(function (k) { views[k] = FF.Plus.views[k]; });
       if (FF.Leaderboards) Object.keys(FF.Leaderboards.views).forEach(function (k) { views[k] = FF.Leaderboards.views[k]; });
+      if (FF.MedalsUI) Object.keys(FF.MedalsUI.views).forEach(function (k) { views[k] = FF.MedalsUI.views[k]; });
       if (FF.CelebrateOrganiser) Object.keys(FF.CelebrateOrganiser.views).forEach(function (k) { views[k] = FF.CelebrateOrganiser.views[k]; });
     },
 
@@ -2110,22 +2111,17 @@ window.FF = window.FF || {};
       grid.appendChild(catCard);
 
       // Medals.
-      var unlocked = FF.Stats.ACHIEVEMENTS.filter(function (a) { return FF.Stats.isUnlocked(a.id); });
-      var medals = FF.ui.el('article', { class: 'dash-card dash-medals' });
-      var mh = FF.ui.div('dash-card__head');
-      mh.appendChild(FF.ui.el('h3', { class: 'dash-card__title' }, t('medals', 'Medals')));
-      mh.appendChild(FF.ui.span('dash-card__note', t('nOfMax', '{n} of {max}', { n: unlocked.length, max: FF.Stats.ACHIEVEMENTS.length })));
-      medals.appendChild(mh);
-      var row = FF.ui.el('ul', { class: 'medal-row' });
-      FF.Stats.ACHIEVEMENTS.forEach(function (a) {
-        var on = FF.Stats.isUnlocked(a.id);
-        var li = FF.ui.el('li', { class: 'medal' + (on ? ' is-on' : ''), style: { '--medal': a.color }, title: a.name + (on ? '' : ' · ' + t('locked', 'Not yet')) });
-        li.appendChild(icon(a.iconKey));
-        li.appendChild(FF.ui.span('sr-only', a.name + ', ' + (on ? t('unlocked', 'Unlocked') : t('locked', 'Not yet'))));
-        row.appendChild(li);
-      });
-      medals.appendChild(row);
-      grid.appendChild(medals);
+      // Medals (js/medals.js, js/medalsUI.js): earned first, then a link to the medals page.
+      if (FF.Medals && FF.MedalsUI) {
+        var tot = FF.Medals.total();
+        var medals = FF.ui.el('article', { class: 'dash-card dash-medals' });
+        var mh = FF.ui.div('dash-card__head');
+        mh.appendChild(FF.ui.el('h3', { class: 'dash-card__title' }, t('medals', 'Medals')));
+        mh.appendChild(FF.ui.span('dash-card__note', t('nOfMax', '{n} of {max}', { n: tot.earned, max: tot.max })));
+        medals.appendChild(mh);
+        medals.appendChild(FF.MedalsUI.strip());
+        grid.appendChild(medals);
+      }
 
       section.appendChild(grid);
       return section;
@@ -2171,23 +2167,6 @@ window.FF = window.FF || {};
         });
         panel.appendChild(lb);
       }
-      var unlocked = FF.Stats.ACHIEVEMENTS.filter(function (a) { return FF.Stats.isUnlocked(a.id); }).length;
-      panel.appendChild(FF.App.sectionHead(t('medalsOf', 'Medals ({n} of {max})', { n: unlocked, max: FF.Stats.ACHIEVEMENTS.length })));
-      var grid = FF.ui.el('ul', { class: 'achievement-grid' });
-      FF.Stats.ACHIEVEMENTS.forEach(function (a) {
-        var on = FF.Stats.isUnlocked(a.id);
-        var c = FF.ui.el('li', { class: 'achievement' + (on ? ' unlocked' : ' locked'), style: { '--medal': a.color } });
-        var ic = FF.ui.span('achievement__icon');
-        ic.appendChild(icon(a.iconKey));
-        c.appendChild(ic);
-        c.appendChild(FF.ui.el('div', {}, [
-          FF.ui.div('achievement__name', a.name),
-          FF.ui.div('achievement__desc', a.desc),
-          FF.ui.div('achievement__state', on ? t('unlocked', 'Unlocked') : t('locked', 'Not yet'))
-        ]));
-        grid.appendChild(c);
-      });
-      panel.appendChild(grid);
     },
 
     // Edit name, username and character.
@@ -2640,7 +2619,7 @@ window.FF = window.FF || {};
         icon: 'trash',
         onConfirm: function () {
           ['teams', 'favorites', 'recents'].forEach(function (k) { FF.Storage.set(k, k === 'teams' ? { enabled: false, count: 2, teams: FF.Teams.build(2) } : []); });
-          FF.Storage.set('stats', FF.Stats.defaultStats());
+          FF.Storage.set('stats', Object.assign(FF.Stats.defaultStats(), { resetAt: Date.now() }));
           FF.Players.reset();
           FF.App.session = { games: 0, wins: {}, totalPoints: 0, players: {} };
           FF.UI.toast(t('resetDone', 'Stats and players reset'));
