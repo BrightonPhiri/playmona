@@ -4,7 +4,10 @@
 const { loadFF, test, assert, assertEqual } = require('./harness');
 
 const BASE = ['js/core.js', 'js/storage.js', 'js/i18n.js', 'js/scoring.js', 'js/medals.js'];
-function fresh() { const FF = loadFF(BASE); FF.Storage.set('stats', FF.Stats.defaultStats()); return FF; }
+// An account as it is after sign-in: default stats, already migrated (js/auth.js runs FF.Medals.migrate()).
+function fresh() { const FF = old(); FF.Medals.migrate(); return FF; }
+// An account from before the medals update: not migrated yet.
+function old() { const FF = loadFF(BASE); FF.Storage.set('stats', FF.Stats.defaultStats()); return FF; }
 
 test('medals: 50 medals, 34 pictures, four kinds', function () {
   const FF = fresh();
@@ -107,7 +110,7 @@ test('medals: Game Night Champion needs me on top', function () {
 
 /* ---------- Task 3: migration and sync ---------- */
 test('medals: migration keeps old medals and back-fills quietly, once', function () {
-  const FF = fresh(); const s = FF.Stats.get();
+  const FF = old(); const s = FF.Stats.get();
   s.achievements = ['firstWin', 'streak10', 'explorer']; s.gamesPlayed = 60; s.myWins = 12; FF.Stats.save(s);
   assertEqual(FF.Medals.migrate(), true);
   const e = FF.Medals.earned();
@@ -117,7 +120,7 @@ test('medals: migration keeps old medals and back-fills quietly, once', function
 });
 
 test('medals: migration back-fills days in a row and daily games', function () {
-  const FF = fresh(); const s = FF.Stats.get();
+  const FF = old(); const s = FF.Stats.get();
   s.daily = { '2026-12-01': 1, '2026-12-02': 2, '2026-12-03': 1, '2026-12-04': 1, '2026-12-06': 1 }; FF.Stats.save(s);
   FF.Storage.set('dailyLog', { '2026-12-01': { score: 4 }, '2026-12-02': { score: 2 } });
   FF.Medals.migrate();
@@ -234,4 +237,44 @@ test('medals: playing a challenge without beating it is only Golden Ticket', fun
   FF.Challenge.finishRun({ config: { challenge: { id: 'c2' } } }, 3, {});
   const e = FF.Medals.earned();
   assert(e.goldenTicket && !e.challengeBeaten, JSON.stringify(Object.keys(e)));
+});
+
+/* ---------- Final review fixes ---------- */
+test('review: the first sync after migrating keeps the back-filled history', function () {
+  const FF = old(); const s = FF.Stats.get();
+  s.gamesPlayed = 40; s.daily = { '2026-12-01': 1, '2026-12-02': 1, '2026-12-03': 1, '2026-12-04': 1 }; FF.Stats.save(s);
+  const server = JSON.parse(JSON.stringify(FF.Stats.get()));   // this device's last push, before the update
+  FF.Storage.set('dailyLog', { '2026-12-01': {}, '2026-12-02': {} });
+  FF.Medals.migrate();
+  const merged = FF.Medals.mergeStats(FF.Stats.get(), server);
+  assertEqual([merged.bestDayRun, Object.keys(merged.dailyDone || {}).length, !!merged.medalsV1].join(), '4,2,true');
+});
+
+test('review: medal counters from both devices are kept', function () {
+  const FF = fresh();
+  const a = { gamesPlayed: 9, roomGames: 2, liveWins: 1, bestBoardRank: 4, dailyDone: { d1: 1 }, byGame: { quizMix: 3 }, lastDay: '2026-12-10', dayRunNow: 2, bestDayRun: 6 };
+  const b = { gamesPlayed: 12, roomGames: 1, liveWins: 0, bestBoardRank: 9, dailyDone: { d2: 1 }, byGame: { quizMix: 1, guessIt: 2 }, lastDay: '2026-12-12', dayRunNow: 4, bestDayRun: 4 };
+  const m = FF.Medals.mergeStats(a, b);
+  assertEqual([m.gamesPlayed, m.roomGames, m.liveWins, m.bestBoardRank, Object.keys(m.dailyDone).sort().join('+'), m.byGame.quizMix, m.byGame.guessIt, m.lastDay, m.dayRunNow, m.bestDayRun].join(),
+    '12,2,1,4,d1+d2,3,2,2026-12-12,4,6');
+});
+
+test('review: a new phone converts old medals from the server copy, quietly', function () {
+  const FF = fresh();
+  FF.Medals.migrate();                                    // runs on this phone's empty stats at sign-in
+  const server = Object.assign(FF.Stats.defaultStats(), { gamesPlayed: 60, myWins: 3, achievements: ['perfect', 'champion'] });
+  FF.Stats.save(FF.Medals.mergeStats(FF.Stats.get(), server));
+  FF.Stats.recordGamePlayed('guessIt', 'Guess It!', 'visual');
+  const got = FF.Medals.recordGame({ gameId: 'guessIt', kind: 'visual', at: new Date(2026, 11, 17, 15).getTime(), results: [{ id: 'me', points: 1 }], meId: 'me' });
+  const e = FF.Medals.earned();
+  assert(e.perfect && e.champion && e.collector && e.collector.step === 2, JSON.stringify(Object.keys(e)));
+  assertEqual(ids(got).indexOf('collector'), -1, 'old progress is not shown as new');
+  assertEqual(ids(got).indexOf('perfect'), -1);
+});
+
+test('review: the same stats in another key order are the same', function () {
+  const FF = fresh();
+  assert(FF.Medals.sameStats({ a: 1, medals: { winner: { at: 1, step: 1 }, collector: { at: 2 } } },
+    { medals: { collector: { at: 2 }, winner: { step: 1, at: 1 } }, a: 1 }), 'key order does not matter');
+  assert(!FF.Medals.sameStats({ a: 1 }, { a: 2 }), 'values do');
 });

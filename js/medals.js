@@ -168,6 +168,19 @@
     return out;
   }
 
+  // Medal counters that only ever grow (kept at the higher value when two devices sync).
+  var MAX_KEYS = ['bestDayRun', 'roomGames', 'hostedGames', 'liveWins', 'challengesSent', 'challengesPlayed',
+    'challengesBeaten', 'celebrationGames', 'myBestStreak'];
+
+  // JSON with sorted keys, for comparing two copies.
+  function stable(v) {
+    if (Array.isArray(v)) return '[' + v.map(stable).join(',') + ']';
+    if (v && typeof v === 'object') {
+      return '{' + Object.keys(v).sort().map(function (k) { return JSON.stringify(k) + ':' + stable(v[k]); }).join(',') + '}';
+    }
+    return JSON.stringify(v === undefined ? null : v);
+  }
+
   // Counts one event outside a game on the stats. False when the event is unknown.
   var EVENT_COUNTERS = { challengeSent: 'challengesSent', challengePlayed: 'challengesPlayed',
     challengeBeaten: 'challengesBeaten', celebrationGame: 'celebrationGames' };
@@ -240,6 +253,8 @@
        facts = { gameId, kind, at, room, host, live, daily, celebration, gameNight, results, meId }.
        Bumps the medal counters, then checks every medal. */
     recordGame: function (facts) {
+      // A synced copy that was never converted (a new phone) is converted first, quietly.
+      this.migrate();
       facts = Object.assign({}, facts || {});
       facts.at = facts.at || Date.now();
       var rows = facts.results || [];
@@ -270,6 +285,7 @@
        challengeSent, challengePlayed, challengeBeaten, celebrationGame, boardPlace { rank }.
        Shows the top banner for anything new (js/medalsUI.js) and returns the new medals. */
     note: function (event, data) {
+      this.migrate();
       if (!bump(event, data)) return [];
       var got = this.check();
       if (got.length && FF.MedalsUI && FF.MedalsUI.banner) FF.MedalsUI.banner(got);
@@ -282,6 +298,7 @@
       if (!FF.Storage) return [];
       var list = FF.Storage.get('medalInbox', []) || [];
       if (!list.length) return [];
+      this.migrate();
       FF.Storage.set('medalInbox', []);
       var any = false;
       list.forEach(function (e) { if (e && e.type === 'celebrationGame' && bump('celebrationGame')) any = true; });
@@ -307,8 +324,10 @@
        "before December 2026"), days-in-a-row and daily games are read from saved history, and
        every medal the stats already qualify for is given. Quiet: nothing is shown. */
     migrate: function () {
-      if (!FF.Storage || FF.Storage.get('medalsV1', false)) return false;
+      if (!FF.Stats) return false;
       var s = FF.Stats.get();
+      // The flag lives in stats, so it syncs: a new phone converts the server copy's old medals.
+      if (s.medalsV1) return false;
       s.medals = s.medals || {};
       (s.achievements || []).forEach(function (old) {
         var to = OLD_IDS[old];
@@ -325,9 +344,9 @@
       var log = FF.Storage.get('dailyLog', {}) || {};
       s.dailyDone = s.dailyDone || {};
       Object.keys(log).forEach(function (k) { s.dailyDone[k] = 1; });
+      s.medalsV1 = true;
       FF.Stats.save(s);
       this.check();
-      FF.Storage.set('medalsV1', true);
       return true;
     },
 
@@ -338,8 +357,23 @@
       if (!remote || typeof remote !== 'object') return local;
       // "Reset stats" clears every device: the copy reset last wins outright.
       if (n(local.resetAt) !== n(remote.resetAt)) return n(local.resetAt) > n(remote.resetAt) ? local : remote;
-      var base = n(remote.gamesPlayed) >= n(local.gamesPlayed) ? remote : local;
+      // Equal counts: this device's copy, which may hold a migration the server has not seen yet.
+      var base = n(remote.gamesPlayed) > n(local.gamesPlayed) ? remote : local;
       var out = Object.assign({}, base);
+      // Medal counters only grow, so both devices' progress is kept.
+      MAX_KEYS.forEach(function (k) {
+        if (k in local || k in remote) out[k] = Math.max(n(local[k]), n(remote[k]));
+      });
+      ['dailyDone', 'byGame'].forEach(function (k) {
+        if (!local[k] && !remote[k]) return;
+        var a = local[k] || {}, b = remote[k] || {}, o = {};
+        Object.keys(Object.assign({}, a, b)).sort().forEach(function (id) { o[id] = Math.max(n(a[id]), n(b[id])); });
+        out[k] = o;
+      });
+      var ranks = [local.bestBoardRank, remote.bestBoardRank].filter(function (r) { return r > 0; });
+      if (ranks.length) out.bestBoardRank = Math.min.apply(null, ranks);
+      var later = String(remote.lastDay || '') > String(local.lastDay || '') ? remote : local;
+      if (later.lastDay) { out.lastDay = later.lastDay; out.dayRunNow = n(later.dayRunNow); }
       var a = local.medals || {}, b = remote.medals || {};
       var medals = {};
       Object.keys(Object.assign({}, a, b)).sort().forEach(function (id) {
@@ -348,7 +382,8 @@
       out.medals = medals;
       return out;
     },
-    sameStats: function (x, y) { return JSON.stringify(x) === JSON.stringify(y); },
+    // Same content, whatever order the keys were added in.
+    sameStats: function (x, y) { return stable(x) === stable(y); },
 
     // How far along a medal is: { step: 0..3, value, target } (target null when done or a one-off).
     progress: function (id) {

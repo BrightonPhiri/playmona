@@ -191,6 +191,7 @@ function medalFlow() {
   const FF = loadFF(['js/core.js', 'js/i18n.js', 'js/storage.js', 'js/scoring.js', 'js/medals.js', 'js/registry.js']);
   FF.Storage.init();
   FF.Storage.set('stats', FF.Stats.defaultStats());
+  FF.Medals.migrate();   // as at sign-in
   const screen = FF.__sandbox.document.createElement('div');
   FF.ui.$ = function () { return screen; };
   FF.Audio = { play: function () {}, unlock: function () {} };
@@ -230,4 +231,29 @@ test('medals flow: Game Night gives champion only when I win it', function () {
   FF.GameNight.state = { players: [{ id: 'tk', name: 'Tanaka' }, { id: 'me', name: 'Me' }], totals: { tk: 2, me: 7 } };
   FF.GameNight.finish();
   assert(medalIds(seen.data.newMedals).indexOf('champion') !== -1, medalIds(seen.data.newMedals));
+});
+
+test('medals flow: room rows carry each player\'s right, wrong, streak and fastest from the rounds', function () {
+  const { FF } = medalFlow();
+  FF.Room = { current: function () { return { uid: 'u1', rounds: {} }; }, racePlayers: function () { return [{ uid: 'u1', name: 'Me', online: true }, { uid: 'u2', name: 'Tk', online: true }]; } };
+  FF.Race = { scores: function () { return { u1: 9, u2: 2 }; } };
+  const rounds = {
+    0: { answers: { u1: { correct: true, ms: 1800 }, u2: { correct: false, ms: 900 } } },
+    1: { answers: { u1: { correct: true, ms: 700 } } },
+    2: { answers: { u1: { correct: false, ms: 2000 }, u2: { correct: true, ms: 1500 } } },
+    3: { answers: { u1: { correct: true, ms: 1200 } } }
+  };
+  const rows = FF.GameFlow._rankRoomScores(rounds);
+  const me = rows.filter(function (r) { return r.uid === 'u1'; })[0];
+  assertEqual([me.correct, me.wrong, me.bestStreak, me.fastest].join(), '3,1,2,0.7');
+});
+
+test('medals flow: a Game Night round shows its new medals as a banner', function () {
+  const { FF } = medalFlow();
+  let shown = null;
+  FF.MedalsUI = { banner: function (list) { shown = list; } };
+  FF.GameNight.state = { players: [{ id: 'me', name: 'Me' }], totals: { me: 0 }, index: 0, schedule: [{}, {}] };
+  FF.GameNight.showRoundResults = function () {};
+  FF.GameNight.onGameEnd({ results: [{ id: 'me', points: 3 }], newMedals: [{ id: 'fastest', step: null }] });
+  assertEqual(JSON.stringify(shown), JSON.stringify([{ id: 'fastest', step: null }]));
 });

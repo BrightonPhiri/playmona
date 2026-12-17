@@ -9,6 +9,7 @@ const FILES = ['js/core.js', 'js/storage.js', 'js/i18n.js', 'js/icons.js', 'js/u
 function boot() {
   const FF = loadFF(FILES);
   FF.Storage.set('stats', FF.Stats.defaultStats());
+  FF.Medals.migrate();   // as at sign-in
   FF.AssetManifest = {};
   return FF;
 }
