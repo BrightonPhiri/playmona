@@ -91,3 +91,47 @@ test('medals UI: one new medal outside a game gets a banner with its name', func
   const many = FF.MedalsUI.banner([{ id: 'challenger', step: null }, { id: 'topTen', step: null }]);
   assert(textOf(many).indexOf('2 new medals') !== -1, textOf(many));
 });
+
+/* ---------- Task 8: the medals page and the dashboard strip ---------- */
+test('medals page: four kinds in order, counts adding up to 50', function () {
+  const FF = boot();
+  const main = page(FF);
+  FF.MedalsUI.views.medals(main, {});
+  const heads = allClass(main, 'medals-kind__title').map(function (h) { return textOf(h).trim(); });
+  assertEqual(heads.join('|'), 'Coming back|Skill|Exploring|With others');
+  const max = allClass(main, 'medals-kind__count').map(function (c) { return +textOf(c).trim().split(' of ')[1]; });
+  assertEqual(max.reduce(function (a, b) { return a + b; }, 0), 50);
+  assert(textOf(main).indexOf('0 of 50 earned') !== -1, 'total line');
+});
+
+test('medals page: Almost there shows the closest medals first', function () {
+  const FF = boot();
+  const s = FF.Stats.get(); s.gamesPlayed = 34; s.bestDayRun = 5; FF.Stats.save(s); FF.Medals.check();
+  const main = page(FF);
+  FF.MedalsUI.views.medals(main, {});
+  const names = allClass(allClass(main, 'medals-near')[0], 'medals-near__name').map(function (n) { return textOf(n).trim(); });
+  assertEqual(names.slice(0, 2).sort().join('|'), 'Game Collector|On a Roll');
+  assert(names.length <= 3, 'at most three');
+});
+
+test('medals page: locked medals show a padlock and how to earn them', function () {
+  const FF = boot();
+  const main = page(FF);
+  FF.MedalsUI.views.medals(main, {});
+  const night = allClass(main, 'medals-item').filter(function (el) { return textOf(el).indexOf('Night Owl') !== -1; })[0];
+  assert(night && String(night.className).indexOf('is-locked') !== -1, 'locked');
+  assertEqual(allClass(night, 'is-locked').length >= 1, true);
+});
+
+test('medals strip: earned first and a See all link to the medals page', function () {
+  const FF = boot();
+  let went = null;
+  FF.Nav = { go: function (v) { went = v; } };
+  const s = FF.Stats.get(); s.gamesPlayed = 12; FF.Stats.save(s); FF.Medals.check();
+  const strip = FF.MedalsUI.strip();
+  const first = allClass(strip, 'medal-pic')[0];
+  assert(first && String(first.className).indexOf('is-locked') === -1, 'an earned medal comes first');
+  const all = allClass(strip, 'medals-strip__all')[0];
+  all.dispatch('click');
+  assertEqual(went, 'medals');
+});
