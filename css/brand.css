@@ -376,6 +376,72 @@ body.auth-open #app { display: none; }
 }
 .medal.is-on { background: var(--medal); color: #fff; border: 2px solid rgba(255, 255, 255, 0.6); box-shadow: 0 3px 0 rgba(0, 0, 0, 0.18); }
 
+/* Medal pictures (js/medalsUI.js): Codex art or the icon on the medal colour.
+   The rim is CSS, so one picture serves bronze, silver and gold. */
+.medal-pic {
+  --size: 56px;
+  position: relative; flex: none; width: var(--size); height: var(--size); border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center; overflow: hidden;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.45) 0 16%, transparent 42%), var(--medal, var(--accent));
+  border: calc(var(--size) / 14) solid var(--rim, rgba(255, 255, 255, 0.75));
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.18); color: #fff;
+}
+.medal-pic--sm { --size: 40px; }
+.medal-pic--lg { --size: 112px; }
+.medal-pic__icon { display: inline-flex; font-size: calc(var(--size) * 0.46); }
+.medal-pic__img { width: 100%; height: 100%; object-fit: cover; }
+.medal-pic.is-locked { background: var(--surface-3); border-color: var(--border-strong); color: var(--muted); box-shadow: none; }
+
+/* New medals on the end screen */
+.end-medals { display: flex; flex-direction: column; gap: var(--sp-2); width: 100%; max-width: 520px; margin: var(--sp-3) auto 0; }
+.medal-new {
+  display: flex; align-items: center; gap: var(--sp-3); width: 100%; text-align: left;
+  padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); cursor: pointer; color: var(--text);
+  background: linear-gradient(135deg, rgba(255, 200, 61, 0.22), rgba(255, 47, 143, 0.14)), var(--surface);
+  border: 2px solid var(--medal-gold); box-shadow: var(--shadow-1);
+  position: relative; overflow: hidden;
+}
+.medal-new__text { display: flex; flex-direction: column; min-width: 0; }
+.medal-new__kicker { font-size: var(--fs-xs); font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.medal-new__name { font-family: var(--font-display); font-weight: 700; font-size: var(--fs-lg); }
+.medal-new__how { font-size: var(--fs-sm); color: var(--muted); }
+.medal-new.is-shine::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.55) 50%, transparent 70%);
+  transform: translateX(-100%); animation: pm-medal-shine 1.2s 0.3s var(--ease) 1 forwards;
+}
+@keyframes pm-medal-shine { to { transform: translateX(100%); } }
+
+/* The banner for a medal earned outside a game (in the toast host) */
+.toast.medal-toast {
+  display: flex; align-items: center; gap: var(--sp-3); pointer-events: auto; cursor: pointer;
+  padding: var(--sp-2) var(--sp-4) var(--sp-2) var(--sp-2); border: 0; text-align: left; font: inherit;
+  background: var(--brand-navy); color: #fff; border-radius: var(--r-lg);
+}
+.medal-toast__text { display: flex; flex-direction: column; }
+.medal-toast__kicker { font-size: var(--fs-xs); font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--brand-yellow); }
+.medal-toast__name { font-family: var(--font-display); font-weight: 700; }
+
+/* The medal pop-up */
+.medal-pop { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--sp-2); }
+.medal-pop__kind { margin: var(--sp-2) 0 0; font-size: var(--fs-xs); font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.medal-pop__how { margin: 0; font-weight: 700; }
+.medal-pop__when, .medal-pop__left { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.medal-steps { list-style: none; margin: var(--sp-2) 0 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: var(--sp-2); }
+.medal-step {
+  display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); background: var(--surface-2); text-align: left; font-size: var(--fs-sm);
+}
+.medal-step__dot { width: 18px; height: 18px; border-radius: 50%; border: 3px solid var(--border-strong); background: var(--surface-3); }
+.medal-step.is-done .medal-step__dot { border-color: var(--rim); background: var(--rim); }
+.medal-step__name { font-weight: 800; }
+.medal-step__line { color: var(--muted); }
+.medal-step__state { font-weight: 700; color: var(--muted); }
+.medal-step.is-done .medal-step__state { color: var(--text); }
+.medal-bar { width: 100%; height: 10px; border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden; }
+.medal-bar__fill { display: block; height: 100%; border-radius: inherit; background: var(--brand-gradient); }
+@media (prefers-reduced-motion: reduce) { .medal-new.is-shine::after { animation: none; display: none; } }
+
 @media (min-width: 760px) {
   .dash__grid { grid-template-columns: repeat(12, minmax(0, 1fr)); }
   .dash-level { grid-column: span 6; }

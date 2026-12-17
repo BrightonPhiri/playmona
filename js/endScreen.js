@@ -226,6 +226,10 @@
     }
     if (s.stats || s.ring) root.appendChild(stats(s));
 
+    // New medals sit with the results, before XP (js/medalsUI.js). Tapping one opens its pop-up.
+    var medals = FF.MedalsUI && data.newMedals && data.newMedals.length ? FF.MedalsUI.endCards(data.newMedals) : null;
+    if (medals) root.appendChild(medals);
+
     var earn = null;
     if (data.xp || data.placesPending) {
       earn = earned(data);
