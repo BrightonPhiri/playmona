@@ -360,7 +360,7 @@ window.FF = window.FF || {};
         else if (v.phase === 'reveal') { screenReveal(); once('start:' + v.round, 'roundStart'); }
         else if (v.phase === 'playing') screenPlaying();
         else if (v.phase === 'roundEnd') screenRoundEnd();
-        else if (v.phase === 'ended') screenEnded();
+        else if (v.phase === 'ended') { screenEnded(); if (FF.Celebrate.medalPlayed) FF.Celebrate.medalPlayed(v.runId); }
         if (v.phase !== 'playing') sel = -1;
       }
       if (parts.paused) parts.paused.hidden = !v.paused;

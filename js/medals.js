@@ -168,6 +168,24 @@
     return out;
   }
 
+  // Counts one event outside a game on the stats. False when the event is unknown.
+  var EVENT_COUNTERS = { challengeSent: 'challengesSent', challengePlayed: 'challengesPlayed',
+    challengeBeaten: 'challengesBeaten', celebrationGame: 'celebrationGames' };
+  function bump(event, data) {
+    var s = FF.Stats.get();
+    if (EVENT_COUNTERS[event]) {
+      s[EVENT_COUNTERS[event]] = n(s[EVENT_COUNTERS[event]]) + 1;
+    } else if (event === 'boardPlace') {
+      var r = data && data.rank;
+      if (!(r > 0)) return false;
+      if (!s.bestBoardRank || r < s.bestBoardRank) s.bestBoardRank = r;
+    } else {
+      return false;
+    }
+    FF.Stats.save(s);
+    return true;
+  }
+
   function stepsOf(m) { return m.steps.map(function (x) { return x === 'all' ? everyGame() : x; }); }
 
   function reachedStep(m, s) {
@@ -246,6 +264,43 @@
       if (facts.me) s.myBestStreak = Math.max(n(s.myBestStreak), n(facts.me.bestStreak));
       FF.Stats.save(s);
       return this.check(facts);
+    },
+
+    /* Something outside a game that can earn a medal:
+       challengeSent, challengePlayed, challengeBeaten, celebrationGame, boardPlace { rank }.
+       Shows the top banner for anything new (js/medalsUI.js) and returns the new medals. */
+    note: function (event, data) {
+      if (!bump(event, data)) return [];
+      var got = this.check();
+      if (got.length && FF.MedalsUI && FF.MedalsUI.banner) FF.MedalsUI.banner(got);
+      return got;
+    },
+
+    // Celebration phone games (event.html, no FF.Stats there) leave notes in the device key
+    // medalInbox; the app turns them into medals for whoever is signed in here.
+    drainInbox: function () {
+      if (!FF.Storage) return [];
+      var list = FF.Storage.get('medalInbox', []) || [];
+      if (!list.length) return [];
+      FF.Storage.set('medalInbox', []);
+      var any = false;
+      list.forEach(function (e) { if (e && e.type === 'celebrationGame' && bump('celebrationGame')) any = true; });
+      if (!any) return [];
+      var got = this.check();
+      if (got.length && FF.MedalsUI && FF.MedalsUI.banner) FF.MedalsUI.banner(got);
+      return got;
+    },
+
+    // Rooms this phone entered through Live match (the last 20): games there count as Live.
+    markLiveRoom: function (code) {
+      if (!code || !FF.Storage) return;
+      var list = (FF.Storage.get('liveRooms', []) || []).filter(function (c) { return c !== code; });
+      list.push(String(code));
+      FF.Storage.set('liveRooms', list.slice(-20));
+    },
+    isLiveRoom: function (code) {
+      if (!code || !FF.Storage) return false;
+      return (FF.Storage.get('liveRooms', []) || []).indexOf(String(code)) !== -1;
     },
 
     /* Once per account (flag medalsV1, like FF.PointsV2): old medal ids carry over (date 0 =

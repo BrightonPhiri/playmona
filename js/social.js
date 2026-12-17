@@ -586,6 +586,13 @@ window.FF = window.FF || {};
       FF.Nav.go('challenge', { id: c.id });
     },
 
+    // Challenge medals (js/medals.js): sent, played, and beaten when my score tops theirs.
+    _medal: function (event) { if (FF.Medals && FF.Medals.note) FF.Medals.note(event); },
+    _medalsPlayed: function (myScore, from) {
+      this._medal('challengePlayed');
+      if (from && typeof from.score === 'number' && myScore > from.score) this._medal('challengeBeaten');
+    },
+
     // Play a new run, then share it.
     create: function (topicId) {
       var self = this;
@@ -599,6 +606,7 @@ window.FF = window.FF || {};
           self._put(rec);
           addXp(10 + r.correct * 3, r.correct, r.total);
           self._post(rec);
+          self._medal('challengeSent');
           FF.Nav.go('challenge', { id: rec.id, fresh: true });
         }
       });
@@ -626,6 +634,7 @@ window.FF = window.FF || {};
           delete self._incoming[id];
           addXp(10 + r.correct * 3, r.correct, r.total);
           self._post(rec);
+          self._medalsPlayed(r.score, c.from);
           FF.Nav.go('challenge', { id: rec.id });
         }
       });
@@ -642,6 +651,7 @@ window.FF = window.FF || {};
       if (typeof results.quizCorrect === 'number') rec.me.correct = results.quizCorrect;
       this._put(rec);
       this._post(rec);
+      this._medal('challengeSent');
       return rec;
     },
 
@@ -656,6 +666,7 @@ window.FF = window.FF || {};
       this._put(rec);
       delete this._incoming[id];
       this._post(rec);
+      this._medalsPlayed(rec.me.score, c.from);
     },
 
     // Share results so the sender can see who took them on (accounts only).

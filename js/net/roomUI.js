@@ -764,6 +764,8 @@ window.FF = window.FF || {};
         end();
         if (tk.status !== 'matched') { self.showError(main, FF.t('lmEnded', 'That search ended. Try again.'), function () { self.showLiveMatch(main); }); return; }
         FF.Audio.play('streak');
+        // Games in this room count as Live match games for medals (js/medals.js).
+        if (FF.Medals) FF.Medals.markLiveRoom(tk.host ? (FF.Room.current() || {}).code : tk.roomCode);
         var game = FF.Games.get(tk.gameId);
         FF.UI.toast(FF.t('lmFound', 'Match found! {game}', { game: game ? game.name : '' }), { type: 'success', duration: 3000 });
         if (tk.host) { self.livePick(main, tk.gameId); return; }

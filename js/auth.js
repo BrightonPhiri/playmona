@@ -74,7 +74,7 @@ window.FF = window.FF || {};
       FF.Storage.setScope(next.uid);
       FF.Storage.claimLegacy(next.uid);
       if (FF.PointsV2) FF.PointsV2.migrate();   // once per account: old-points bests go
-      if (FF.Medals) FF.Medals.migrate();       // once per account: old medals carry over, earned ones filled in
+      if (FF.Medals) { FF.Medals.migrate(); FF.Medals.drainInbox(); }   // old medals carry over once; Celebration games on this phone count
       if (!next.needsProfile && FF.Players) FF.Players.syncMe(next);
     } else {
       FF.Storage.remove('session');

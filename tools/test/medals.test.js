@@ -169,3 +169,69 @@ test('medals: Word Master reads my own words', function () {
   const f = FF.Medals.find('wordMaster').feat;
   assertEqual([f({ me: { words: 15 } }), f({ me: { words: 14 } })].join(), 'true,false');
 });
+
+/* ---------- Task 6: medals earned outside a game ---------- */
+test('medals: sending a challenge earns Challenger', function () {
+  const FF = fresh();
+  assertEqual(ids(FF.Medals.note('challengeSent')), 'challenger');
+  assertEqual(FF.Medals.note('challengeSent').length, 0);
+});
+
+test('medals: a leaderboard place earns Top Ten, then 1st earns Number One', function () {
+  const FF = fresh();
+  assertEqual(ids(FF.Medals.note('boardPlace', { rank: 7 })), 'topTen');
+  assertEqual(ids(FF.Medals.note('boardPlace', { rank: 1 })), 'numberOne');
+  FF.Medals.note('boardPlace', { rank: 40 });
+  assertEqual(FF.Stats.get().bestBoardRank, 1, 'keeps the best place');
+});
+
+test('medals: a Celebration game on this phone earns Party Time once the app opens', function () {
+  const FF = fresh();
+  FF.Storage.set('medalInbox', [{ type: 'celebrationGame', at: 1000 }]);
+  assertEqual(ids(FF.Medals.drainInbox()), 'partyTime');
+  assertEqual(FF.Storage.get('medalInbox', []).length, 0);
+  assertEqual(FF.Stats.get().celebrationGames, 1);
+});
+
+test('medals: Live match rooms are remembered on this phone', function () {
+  const FF = fresh();
+  FF.Medals.markLiveRoom('ABCD');
+  assertEqual([FF.Medals.isLiveRoom('ABCD'), FF.Medals.isLiveRoom('WXYZ'), FF.Medals.isLiveRoom(null)].join(), 'true,false,false');
+});
+
+test('medals: Celebration phones leave one note per finished run', function () {
+  const FF = loadFF(['js/core.js', 'js/storage.js', 'js/i18n.js', 'js/celebrate/common.js']);
+  FF.Celebrate.medalPlayed('run1');
+  FF.Celebrate.medalPlayed('run1');
+  FF.Celebrate.medalPlayed('run2');
+  assertEqual(FF.Storage.get('medalInbox', []).length, 2);
+});
+
+function social() {
+  const FF = loadFF(BASE.concat(['js/registry.js', 'js/social.js']));
+  FF.Storage.set('stats', FF.Stats.defaultStats());
+  FF.Cloud = { available: function () { return false; } };
+  return FF;
+}
+
+test('medals: making a challenge from a game run counts as sending it', function () {
+  const FF = social();
+  FF.Challenge.fromRun({ def: { id: 'quickTap' }, config: { challengeSeed: 'abc12345' } }, { results: [{ id: 'me', points: 6 }] });
+  assert(FF.Medals.earned().challenger, 'Challenger');
+});
+
+test('medals: playing and beating a friend challenge', function () {
+  const FF = social();
+  FF.Challenge._incoming.c1 = { id: 'c1', v: 2, game: 'quickTap', seed: 's', from: { name: 'Tanaka', score: 5 } };
+  FF.Challenge.finishRun({ config: { challenge: { id: 'c1' } } }, 7, {});
+  const e = FF.Medals.earned();
+  assert(e.goldenTicket && e.challengeBeaten, JSON.stringify(Object.keys(e)));
+});
+
+test('medals: playing a challenge without beating it is only Golden Ticket', function () {
+  const FF = social();
+  FF.Challenge._incoming.c2 = { id: 'c2', v: 2, game: 'quickTap', seed: 's', from: { name: 'Tanaka', score: 9 } };
+  FF.Challenge.finishRun({ config: { challenge: { id: 'c2' } } }, 3, {});
+  const e = FF.Medals.earned();
+  assert(e.goldenTicket && !e.challengeBeaten, JSON.stringify(Object.keys(e)));
+});

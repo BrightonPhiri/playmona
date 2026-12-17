@@ -373,6 +373,17 @@ window.FF = window.FF || {};
   }
 
   FF.Celebrate = {
+    // A Celebration game finished on this phone: a note for the Party Time medal, once per run.
+    // event.html has no FF.Stats, so the app (js/medals.js drainInbox) picks the note up.
+    medalPlayed: function (runId) {
+      if (!FF.Storage) return;
+      var key = String(runId || '');
+      var list = FF.Storage.get('medalInbox', []) || [];
+      if (key && list.some(function (e) { return e && e.run === key; })) return;
+      list.push({ type: 'celebrationGame', run: key, at: Date.now() });
+      FF.Storage.set('medalInbox', list.slice(-20));
+    },
+
     hero: hero,
     gameCover: gameCover,
     gameArt: gameArt,

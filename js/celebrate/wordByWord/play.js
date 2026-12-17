@@ -389,7 +389,7 @@ window.FF = window.FF || {};
         if (v.phase === 'starting') screenStarting();
         else if (v.phase === 'playing') { if (mine) screenMyTurn(); else screenWaiting(); }
         else if (v.phase === 'reveal') screenReveal();
-        else if (v.phase === 'ended') screenEnded();
+        else if (v.phase === 'ended') { screenEnded(); if (FF.Celebrate.medalPlayed) FF.Celebrate.medalPlayed(v.runId); }
         if (wasMine && !mine && v.phase === 'playing') sfx('correct');
       } else {
         fillMessage();
