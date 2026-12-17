@@ -935,7 +935,6 @@ window.FF = window.FF || {};
         results: sr.results,
         winnerId: sr.winnerId,
         mostWords: mostWords,
-        achievements: mostWords >= 15 ? ['wordMaster'] : [],
         summary: endSummary(order, results)
       });
     }

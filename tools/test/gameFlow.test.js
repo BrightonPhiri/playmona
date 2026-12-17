@@ -1,5 +1,5 @@
 'use strict';
-const { loadFF, test, assertEqual } = require('./harness');
+const { loadFF, test, assert, assertEqual } = require('./harness');
 
 test('exiting a room game returns to the room lobby', function () {
   const FF = loadFF(['js/core.js', 'js/registry.js']);
@@ -183,4 +183,51 @@ test('details: a setup game gets the standard difficulty, length, timer and no c
     ['normal', FF.Settings.defaults.length, FF.Settings.defaults.timer, 0]);
   const plain = FF.GameFlow.buildConfig({ id: 'y', modes: ['solo'] }, {});
   assertEqual([plain.difficulty, plain.timer], ['hard', 40]);
+});
+
+/* ---------------- Medals (docs/superpowers/specs/2026-12-17-medals-design.md) ---------------- */
+
+function medalFlow() {
+  const FF = loadFF(['js/core.js', 'js/i18n.js', 'js/storage.js', 'js/scoring.js', 'js/medals.js', 'js/registry.js']);
+  FF.Storage.init();
+  FF.Storage.set('stats', FF.Stats.defaultStats());
+  const screen = FF.__sandbox.document.createElement('div');
+  FF.ui.$ = function () { return screen; };
+  FF.Audio = { play: function () {}, unlock: function () {} };
+  FF.Nav = { focusFirst: function () {} };
+  const seen = { data: null };
+  FF.EndScreen = { render: function (el, data) { seen.data = data; return { setPlaces: function () {} }; } };
+  return { FF: FF, seen: seen };
+}
+function medalIds(list) { return (list || []).map(function (m) { return m.id; }).sort().join(); }
+
+test('medals flow: a local game I win hands its new medals to the end screen', function () {
+  const { FF, seen } = medalFlow();
+  FF.GameFlow.current = { def: { id: 'quizMix', name: 'Quiz Mix', category: 'quiz' }, config: { mode: 'solo' } };
+  FF.GameFlow.end({ results: [{ id: 'me', name: 'Me', points: 8 }, { id: 'p2', name: 'Tanaka', points: 3 }] });
+  const got = medalIds(seen.data.newMedals);
+  assert(got.indexOf('welcome') !== -1 && got.indexOf('winner') !== -1, got);
+});
+
+test('medals flow: a room game sends room, host and my uid to the checker', async function () {
+  const { FF, seen } = medalFlow();
+  let facts = null;
+  FF.Medals.recordGame = function (f) { facts = f; return [{ id: 'rooms', step: 1 }]; };
+  FF.Room = { current: function () { return { uid: 'u1', code: 'ABCD', isHost: true, meta: {} }; }, offAll: function () {}, on: function () {} };
+  FF.GameFlow.current = { def: { id: 'quizMix', name: 'Quiz Mix', category: 'quiz' }, config: { room: true } };
+  FF.GameFlow._completeRoomResults = function () { return Promise.resolve({ ranked: [{ id: 'u1', uid: 'u1', points: 5 }, { id: 'u2', uid: 'u2', points: 2 }] }); };
+  FF.GameFlow.end({});
+  await new Promise(function (r) { setTimeout(r, 0); });
+  assertEqual([facts.room, facts.host, facts.meId, facts.gameId].join(), 'true,true,u1,quizMix');
+  assertEqual(medalIds(seen.data.newMedals), 'rooms');
+});
+
+test('medals flow: Game Night gives champion only when I win it', function () {
+  const { FF, seen } = medalFlow();
+  FF.GameNight.state = { players: [{ id: 'tk', name: 'Tanaka' }, { id: 'me', name: 'Me' }], totals: { tk: 9, me: 4 } };
+  FF.GameNight.finish();
+  assertEqual(medalIds(seen.data.newMedals).indexOf('champion'), -1);
+  FF.GameNight.state = { players: [{ id: 'tk', name: 'Tanaka' }, { id: 'me', name: 'Me' }], totals: { tk: 2, me: 7 } };
+  FF.GameNight.finish();
+  assert(medalIds(seen.data.newMedals).indexOf('champion') !== -1, medalIds(seen.data.newMedals));
 });

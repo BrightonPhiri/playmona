@@ -1121,6 +1121,7 @@ window.FF = window.FF || {};
       if (cur.config.variation === 'display') {
         FF.Stats.recordGamePlayed(cur.def.id, cur.def.name, cur.def.category);
         FF.Recents.add(cur.def.id, cur.def.name);
+        this._recordMedals(cur, { results: [] });
         if (typeof FF.App !== 'undefined' && FF.App.onGameEnded) FF.App.onGameEnded({ results: [] });
         this.showDisplayResults(results);
         return;
@@ -1142,10 +1143,15 @@ window.FF = window.FF || {};
           }
           if (flow.current !== cur) return;
           const ranked = flow._markMe(snapshot.ranked || []);
-          const myUid = FF.Room.current() && FF.Room.current().uid;
+          const roomNow = FF.Room.current() || {};
+          const myUid = roomNow.uid;
           FF.Stats.recordResult({ results: ranked, meId: myUid });
+          const newMedals = flow._recordMedals(cur, {
+            results: ranked, meId: myUid, room: true, host: !!roomNow.isHost,
+            live: !!(FF.Medals && FF.Medals.isLiveRoom && FF.Medals.isLiveRoom(roomNow.code))
+          });
           if (typeof FF.App !== 'undefined' && FF.App.onGameEnded) FF.App.onGameEnded({ results: ranked });
-          flow.showResults({ results: ranked, room: true, title: FF.t('gameComplete', 'Game complete!'), summary: mySummary, xp: flow._xpGained(xpBeforeRoom) });
+          flow.showResults({ results: ranked, room: true, title: FF.t('gameComplete', 'Game complete!'), summary: mySummary, xp: flow._xpGained(xpBeforeRoom), newMedals: newMedals });
         }).catch(function (err) {
           cur.roomEnding = false;
           if (window.console) console.error('[FF.Room results]', err);
@@ -1178,7 +1184,7 @@ window.FF = window.FF || {};
           results: results.results
         });
       }
-      if (results.achievements) results.achievements.forEach(function (a) { FF.Stats.unlock(a); });
+      results.newMedals = this._recordMedals(cur, { results: results.results, meId: 'me' });
       results.xp = this._xpGained(xpBefore);
       // A server-scored game (WordShift) sends its own leaderboard places.
       if (results.summary && results.summary.places && typeof results.summary.places.then === 'function') results.places = results.summary.places;
@@ -1234,6 +1240,25 @@ window.FF = window.FF || {};
         return;
       }
       this.showResults(results);
+    },
+
+    /* Hands one finished game to the medal checker (js/medals.js) and returns the new medals.
+       extra = { results, meId, room, host, live }. Medals never stop a game from ending. */
+    _recordMedals: function (cur, extra) {
+      if (!FF.Medals || !FF.Medals.recordGame || !cur || !cur.def) return [];
+      const config = cur.config || {};
+      try {
+        return FF.Medals.recordGame(Object.assign({
+          gameId: cur.def.id,
+          kind: cur.def.category,
+          at: Date.now(),
+          daily: config.daily || null,
+          celebration: !!config.celebration
+        }, extra || {})) || [];
+      } catch (e) {
+        if (window.console) console.error('[FF.Medals]', e);
+        return [];
+      }
     },
 
     // XP now, and what a game added: { gained, total } for the end screen, or null.
@@ -1359,13 +1384,19 @@ window.FF = window.FF || {};
         ranked: results.results || [],
         summary: results.summary || null,
         xp: results.xp || null,
+        newMedals: results.newMedals || [],
         placesPending: !!places,
         gameId: def.id,
         note: note,
         actions: actions
       });
       if (places) {
-        places.then(function (lines) { view.setPlaces(lines); }, function () { view.setPlaces(null); });
+        places.then(function (lines) {
+          // A leaderboard place can earn Top Ten or Number One.
+          const ranks = (lines || []).map(function (p) { return p && p.rank; }).filter(function (r) { return r > 0; });
+          if (ranks.length && FF.Medals && FF.Medals.note) FF.Medals.note('boardPlace', { rank: Math.min.apply(null, ranks) });
+          view.setPlaces(lines);
+        }, function () { view.setPlaces(null); });
       }
 
       if (inRoom) {
@@ -1842,9 +1873,20 @@ window.FF = window.FF || {};
         }),
         winnerId: standings[0].id
       };
-      FF.Stats.unlock('champion');
+      results.newMedals = this._medals(results.results);
       this.state = null;
       FF.GameFlow.showResults(results);
+    },
+
+    // A finished Game Night: Game Night Champion when the account's own player ('me') wins it.
+    _medals: function (rows) {
+      if (!FF.Medals || !FF.Medals.recordGame) return [];
+      try {
+        return FF.Medals.recordGame({ gameId: 'gameNight', gameNight: true, at: Date.now(), results: rows, meId: 'me' }) || [];
+      } catch (e) {
+        if (window.console) console.error('[FF.Medals]', e);
+        return [];
+      }
     },
 
     tieBreak: function (a, b) {
@@ -1880,12 +1922,14 @@ window.FF = window.FF || {};
       // award tie-break winner one point to settle
       if (winner) s.totals[winner.id] = (s.totals[winner.id] || 0) + 1;
       this.state = null;
-      FF.Stats.unlock('champion');
+      // Sorted again: the tie-break point can move its winner up.
+      const rows = standings.map(function (p) {
+        return { id: p.id, name: p.name, avatar: p.avatar, photo: p.photo, color: p.color, points: s.totals[p.id] || 0 };
+      }).sort(function (x, y) { return y.points - x.points; });
       FF.GameFlow.showResults({
         title: FF.t('gameNightDone', 'Game night champion!'),
-        results: standings.map(function (p) {
-          return { id: p.id, name: p.name, avatar: p.avatar, photo: p.photo, color: p.color, points: s.totals[p.id] || 0 };
-        })
+        results: rows,
+        newMedals: this._medals(rows)
       });
     },
 

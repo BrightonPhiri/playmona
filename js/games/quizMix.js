@@ -633,12 +633,10 @@ window.FF = window.FF || {};
         if (r.bestStreak > best) best = r.bestStreak;
         if (r.fastest != null && (fastest == null || r.fastest < fastest)) fastest = r.fastest;
       });
-      var brainBox = Object.keys(stats).some(function (id) { return stats[id].c >= 10; });
       api.end({
         results: ranked, winnerId: res ? res.winnerId : null,
         bestStreak: best, fastest: fastest,
         quizCorrect: totals.c, quizAnswered: totals.a,
-        achievements: brainBox ? ['brainBox'] : [],
         summary: summary
       });
     }
