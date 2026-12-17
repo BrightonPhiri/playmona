@@ -391,6 +391,8 @@ body.auth-open #app { display: none; }
 .medal-pic__icon { display: inline-flex; font-size: calc(var(--size) * 0.46); }
 .medal-pic__img { width: 100%; height: 100%; object-fit: cover; }
 .medal-pic.is-locked { background: var(--surface-3); border-color: var(--border-strong); color: var(--muted); box-shadow: none; }
+/* room.css fades any .is-locked to 0.45; a locked medal is already grey, so keep it readable. */
+.medal-pic.is-locked, .medals-item.is-locked { opacity: 1; }
 
 /* New medals on the end screen */
 .end-medals { display: flex; flex-direction: column; gap: var(--sp-2); width: 100%; max-width: 520px; margin: var(--sp-3) auto 0; }
