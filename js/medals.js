@@ -1,0 +1,190 @@
+/* PlayMona — medals (docs/superpowers/specs/2026-12-17-medals-design.md).
+   One checker for every medal. Games report facts; this file decides
+   which medals they earn. Earned medals live in stats.medals:
+     { <id>: { at: ms, step?: 1|2|3, steps?: { 1: ms, 2: ms, 3: ms } } }
+   A ladder (bronze, silver, gold) counts as three medals and shares one picture. */
+(function () {
+  'use strict';
+  var FF = window.FF = window.FF || {};
+
+  function n(x) { return typeof x === 'number' && isFinite(x) ? x : 0; }
+  function size(o) { return o && typeof o === 'object' ? Object.keys(o).length : 0; }
+  function cat(s, k) { return n((s.byCategory || {})[k]); }
+  function hour(facts) { return new Date((facts && facts.at) || Date.now()).getHours(); }
+
+  // Ids of the games in the library right now, or null when the registry is not loaded.
+  function listedGames() {
+    if (!FF.Games || !FF.Games.all) return null;
+    return FF.Games.all().map(function (g) { return g.id; });
+  }
+  function gamesTried(s) {
+    var by = s.byGame || {};
+    var ids = listedGames();
+    if (!ids) return size(by);
+    return ids.filter(function (id) { return by[id]; }).length;
+  }
+  // "Every game" is the library as it is now, and always more than the silver step.
+  function everyGame() {
+    var ids = listedGames();
+    return ids && ids.length > 15 ? ids.length : 30;
+  }
+
+  function M(id, kind, color, iconKey, name, how, more) {
+    var m = { id: id, kind: kind, art: id, color: color, iconKey: iconKey,
+      name: ['md_' + id, name], how: ['md_' + id + '_how', how] };
+    Object.keys(more || {}).forEach(function (k) { m[k] = more[k]; });
+    return m;
+  }
+  function kindMedal(id, kinds, color, iconKey, name, label) {
+    return M('kind_' + id, 'explore', color, iconKey, name, 'Play 10 ' + label + ' games.', {
+      need: 10, count: function (s) { return kinds.reduce(function (a, k) { return a + cat(s, k); }, 0); }
+    });
+  }
+
+  var LIST = [
+    /* ---------- Coming back (12) ---------- */
+    M('welcome', 'back', '#2ec84b', 'sparkle', 'Welcome Aboard', 'Finish your first game.',
+      { need: 1, count: function (s) { return n(s.gamesPlayed); } }),
+    M('collector', 'back', '#1e7bff', 'game-controller', 'Game Collector', 'Play lots of games.',
+      { steps: [10, 50, 200], unit: ['md_unitGames', '{n} games'], count: function (s) { return n(s.gamesPlayed); } }),
+    M('onARoll', 'back', '#ff8a1f', 'fire', 'On a Roll', 'Play on days in a row.',
+      { steps: [3, 7, 30], unit: ['md_unitDays', '{n} days in a row'], count: function (s) { return n(s.bestDayRun); } }),
+    M('levelUp', 'back', '#8b3cf7', 'star', 'Level Up', 'Reach higher levels.',
+      { steps: [5, 10, 25], unit: ['md_unitLevel', 'Level {n}'], count: function (s) { return FF.Stats.level(s.xp).level; } }),
+    M('earlyBird', 'back', '#ffc83d', 'sun', 'Early Bird', 'Finish a game between 5 and 7 in the morning.',
+      { feat: function (f) { var h = hour(f); return h >= 5 && h < 7; } }),
+    M('nightOwl', 'back', '#3b4cc0', 'moon', 'Night Owl', 'Finish a game between 10 at night and 3 in the morning.',
+      { feat: function (f) { var h = hour(f); return h >= 22 || h < 3; } }),
+
+    /* ---------- Skill (12) ---------- */
+    M('winner', 'skill', '#f59e0b', 'trophy', 'Winner', 'Win games against other players.',
+      { steps: [1, 10, 50], unit: ['md_unitWins', '{n} wins'], count: function (s) { return n(s.myWins); } }),
+    M('hotStreak', 'skill', '#ef4444', 'fire', 'Hot Streak', 'Get answers right in a row in one game.',
+      { steps: [5, 10, 20], unit: ['md_unitStreak', '{n} in a row'], count: function (s) { return n(s.myBestStreak); } }),
+    M('fastest', 'skill', '#eab308', 'lightning', 'Fastest Finger', 'Give a right answer in under 1 second.',
+      { feat: function () { return false; } }),
+    M('perfect', 'skill', '#10b981', 'target', 'Perfect Round', 'Finish a game with no wrong answers.',
+      { feat: function () { return false; } }),
+    M('wordMaster', 'skill', '#8b5cf6', 'text-aa', 'Word Master', 'Find 15 words in one game.',
+      { feat: function () { return false; } }),
+    M('brainBox', 'skill', '#3b82f6', 'brain', 'Brain Box', 'Get 10 quiz answers right in one game.',
+      { feat: function () { return false; } }),
+    M('topTen', 'skill', '#06b6d4', 'list-numbers', 'Top Ten', 'Get into the top 10 of a leaderboard.',
+      { need: 1, count: function (s) { return s.bestBoardRank > 0 && s.bestBoardRank <= 10 ? 1 : 0; } }),
+    M('numberOne', 'skill', '#f5b301', 'medal', 'Number One', 'Top a leaderboard.',
+      { need: 1, count: function (s) { return s.bestBoardRank === 1 ? 1 : 0; } }),
+
+    /* ---------- Exploring (13) ---------- */
+    M('curious', 'explore', '#14b8a6', 'magnifying-glass', 'Curious', 'Try different games.',
+      { steps: [5, 15, 'all'], unit: ['md_unitTried', '{n} games tried'], count: gamesTried }),
+    kindMedal('words', ['word', 'words'], '#8b5cf6', 'text-aa', 'Word Wizard', 'word'),
+    kindMedal('quiz', ['quiz'], '#3b82f6', 'question', 'Quiz Whiz', 'quiz'),
+    kindMedal('memory', ['memory'], '#f97316', 'cards', 'Memory Keeper', 'memory'),
+    kindMedal('numbers', ['numbers'], '#06b6d4', 'calculator', 'Number Cruncher', 'number'),
+    kindMedal('reaction', ['reaction'], '#ef4444', 'hand-tap', 'Quick Reflexes', 'reaction'),
+    kindMedal('visual', ['visual'], '#10b981', 'eye', 'Sharp Eyes', 'picture'),
+    kindMedal('bible', ['bible'], '#9333ea', 'heart', 'Bible Scholar', 'Bible'),
+    kindMedal('world', ['world'], '#14b8a6', 'globe-hemisphere-west', 'Globe Trotter', 'world'),
+    kindMedal('party', ['party'], '#eab308', 'confetti', 'Party Starter', 'party'),
+    kindMedal('creative', ['creative'], '#ec4899', 'paint-brush', 'Creative Genius', 'creative'),
+
+    /* ---------- Playing with others (13) ---------- */
+    M('rooms', 'others', '#1e7bff', 'users-three', 'Room Regular', 'Finish games in online rooms.',
+      { steps: [1, 10, 50], unit: ['md_unitRooms', '{n} room games'], count: function (s) { return n(s.roomGames); } }),
+    M('host', 'others', '#8b3cf7', 'house', 'Host', 'Finish a game in a room you host.',
+      { need: 1, count: function (s) { return n(s.hostedGames); } }),
+    M('liveWinner', 'others', '#ff2f8f', 'globe', 'Live Winner', 'Win a Live match.',
+      { need: 1, count: function (s) { return n(s.liveWins); } }),
+    M('challenger', 'others', '#ff8a1f', 'flag', 'Challenger', 'Send a challenge.',
+      { need: 1, count: function (s) { return n(s.challengesSent); } }),
+    M('goldenTicket', 'others', '#f5b301', 'star', 'Golden Ticket', 'Play a challenge a friend sent you.',
+      { need: 1, count: function (s) { return n(s.challengesPlayed); } }),
+    M('challengeBeaten', 'others', '#2ec84b', 'trophy', 'Challenge Beaten', "Beat the score on a friend's challenge.",
+      { need: 1, count: function (s) { return n(s.challengesBeaten); } }),
+    M('daily', 'others', '#19c3f0', 'timer', 'Daily Player', 'Play the daily game on different days.',
+      { steps: [1, 7, 30], unit: ['md_unitDaily', '{n} daily games'], count: function (s) { return size(s.dailyDone); } }),
+    M('champion', 'others', '#f59e0b', 'crown', 'Game Night Champion', 'Win a full Game Night.',
+      { feat: function () { return false; } }),
+    M('partyTime', 'others', '#ff2f8f', 'confetti', 'Party Time', 'Play a game at a Celebration.',
+      { need: 1, count: function (s) { return n(s.celebrationGames); } })
+  ];
+
+  var BY_ID = {};
+  LIST.forEach(function (m) { BY_ID[m.id] = m; });
+
+  function stepsOf(m) { return m.steps.map(function (x) { return x === 'all' ? everyGame() : x; }); }
+
+  function reachedStep(m, s) {
+    var v = m.count(s);
+    var reached = 0;
+    stepsOf(m).forEach(function (target, i) { if (v >= target) reached = i + 1; });
+    return reached;
+  }
+
+  FF.Medals = {
+    KINDS: ['back', 'skill', 'explore', 'others'],
+    LIST: LIST,
+
+    find: function (id) { return BY_ID[id] || null; },
+    stepsOf: stepsOf,
+
+    earned: function () { return FF.Stats.get().medals || {}; },
+
+    // Gives every medal the stats (and this game's facts, when given) now qualify for.
+    // Returns one { id, step } per medal that is new, at its highest new step.
+    check: function (facts) {
+      var s = FF.Stats.get();
+      s.medals = s.medals || {};
+      var at = (facts && facts.at) || Date.now();
+      var out = [];
+      LIST.forEach(function (m) {
+        var have = s.medals[m.id];
+        if (m.steps) {
+          var reached = reachedStep(m, s);
+          var cur = have ? n(have.step) : 0;
+          if (reached <= cur) return;
+          var rec = have || { at: at, step: 0, steps: {} };
+          rec.steps = rec.steps || {};
+          for (var i = cur + 1; i <= reached; i++) rec.steps[i] = at;
+          rec.step = reached;
+          s.medals[m.id] = rec;
+          out.push({ id: m.id, step: reached });
+          return;
+        }
+        if (have) return;
+        var ok = m.count ? m.count(s) >= (m.need || 1) : !!(facts && m.feat && m.feat(facts, s));
+        if (!ok) return;
+        s.medals[m.id] = { at: at };
+        out.push({ id: m.id, step: null });
+      });
+      if (out.length) FF.Stats.save(s);
+      return out;
+    },
+
+    // How far along a medal is: { step: 0..3, value, target } (target null when done or a one-off).
+    progress: function (id) {
+      var m = BY_ID[id];
+      var s = FF.Stats.get();
+      var have = (s.medals || {})[id];
+      if (!m) return { step: 0, value: 0, target: null };
+      if (m.steps) {
+        var step = have ? n(have.step) : 0;
+        var st = stepsOf(m);
+        return { step: step, value: m.count(s), target: step < st.length ? st[step] : null };
+      }
+      if (m.count) return { step: have ? 1 : 0, value: m.count(s), target: have ? null : (m.need || 1) };
+      return { step: have ? 1 : 0, value: have ? 1 : 0, target: null };
+    },
+
+    // Medals earned and the most there are, a ladder counting as three.
+    total: function () {
+      var e = this.earned();
+      var max = 0, got = 0;
+      LIST.forEach(function (m) {
+        max += m.steps ? m.steps.length : 1;
+        if (e[m.id]) got += m.steps ? n(e[m.id].step) : 1;
+      });
+      return { earned: got, max: max };
+    }
+  };
+})();
