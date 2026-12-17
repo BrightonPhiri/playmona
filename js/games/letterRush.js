@@ -931,6 +931,8 @@ window.FF = window.FF || {};
       var mostWords = 0;
       Object.keys(results).forEach(function (id) { if (results[id].words.length > mostWords) mostWords = results[id].words.length; });
       var sr = api.scoring.results();
+      // Each player's own word count (the Word Master medal reads it).
+      (sr.results || []).forEach(function (r) { if (results[r.id]) r.words = results[r.id].words.length; });
       api.end({
         results: sr.results,
         winnerId: sr.winnerId,

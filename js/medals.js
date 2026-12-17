@@ -29,9 +29,10 @@
     return ids && ids.length > 15 ? ids.length : 30;
   }
 
-  // Games that log wrong answers as well as right ones (Task 5 fills this): only there does
+  // Games that score every wrong answer with { wrong: true } as well as right ones: only there does
   // "no wrong answers" mean a Perfect Round.
-  var PERFECT_GAMES = [];
+  var PERFECT_GAMES = ['guessWho', 'familyQuiz', 'bibleQuiz', 'bibleWhoAmI', 'bibleVerseRush', 'bibleBooks',
+    'guessIt', 'sayWhat', 'logoRush', 'geoSpin', 'whatsMissing', 'numberChallenge'];
 
   // My row in a game's results: the row marked isMe (rooms, teams) or the one with my id.
   function myRow(rows, meId) {
@@ -82,7 +83,8 @@
     M('hotStreak', 'skill', '#ef4444', 'fire', 'Hot Streak', 'Get answers right in a row in one game.',
       { steps: [5, 10, 20], unit: ['md_unitStreak', '{n} in a row'], count: function (s) { return n(s.myBestStreak); } }),
     M('fastest', 'skill', '#eab308', 'lightning', 'Fastest Finger', 'Give a right answer in under 1 second.',
-      { feat: function (f) { return !!f.me && n(f.me.fastest) > 0 && f.me.fastest < 1000; } }),
+      // Rows keep the fastest right answer in seconds. Reaction games time taps, not answers.
+      { feat: function (f) { return !!f.me && f.kind !== 'reaction' && n(f.me.fastest) > 0 && f.me.fastest < 1; } }),
     M('perfect', 'skill', '#10b981', 'target', 'Perfect Round', 'Finish a game with no wrong answers.',
       { feat: function (f) { return !!f.me && PERFECT_GAMES.indexOf(f.gameId) !== -1 && n(f.me.wrong) === 0 && n(f.me.correct) >= 5; } }),
     M('wordMaster', 'skill', '#8b5cf6', 'text-aa', 'Word Master', 'Find 15 words in one game.',

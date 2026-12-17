@@ -37,7 +37,7 @@ window.FF = window.FF || {};
       r.roundPoints += points;
       if (meta) {
         if (meta.correct) r.correct++;
-        if (meta.wrong) r.wrong++;
+        if (meta.wrong) { r.wrong++; r.streak = 0; }
         if (meta.fastest != null) r.fastest = r.fastest == null ? meta.fastest : Math.min(r.fastest, meta.fastest);
       }
       if (points > 0 && meta && meta.correct) this._bumpStreak(id);

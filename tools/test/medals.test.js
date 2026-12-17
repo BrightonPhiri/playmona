@@ -55,7 +55,7 @@ test('medals: someone else winning on my phone gives me no skill medal', functio
 
 test('medals: my own win and streak count', function () {
   const FF = fresh();
-  const got = game(FF, [{ id: 'me', points: 9, bestStreak: 10, fastest: 800 }, { id: 'tk', points: 3 }]);
+  const got = game(FF, [{ id: 'me', points: 9, bestStreak: 10, fastest: 0.8 }, { id: 'tk', points: 3 }]);
   assertEqual(ids(got), 'fastest,hotStreak:2,welcome,winner:1');
 });
 
@@ -142,4 +142,30 @@ test('medals: a reset on one device is not undone by the other device', function
   const reset = { gamesPlayed: 0, resetAt: 5000, medals: {} };
   assert(FF.Medals.sameStats(FF.Medals.mergeStats(old, reset), reset), 'reset wins from the server');
   assert(FF.Medals.sameStats(FF.Medals.mergeStats(reset, old), reset), 'reset wins from this device');
+});
+
+/* ---------- Task 5: games report facts on my row ---------- */
+test('scoring: a wrong answer ends the streak', function () {
+  const FF = fresh();
+  FF.Scoring.init([{ id: 'me', name: 'Me' }]);
+  [true, true, false, true].forEach(function (ok) { FF.Scoring.add('me', ok ? 2 : 0, ok ? { correct: true } : { wrong: true }); });
+  const row = FF.Scoring.results().results[0];
+  assertEqual([row.bestStreak, row.correct, row.wrong].join(), '2,3,1');
+});
+
+test('medals: Fastest Finger is a right answer under 1 second (rows keep seconds), not in reaction games', function () {
+  const FF = fresh();
+  const f = FF.Medals.find('fastest').feat;
+  assertEqual([f({ kind: 'quiz', me: { fastest: 0.8 } }), f({ kind: 'quiz', me: { fastest: 1.2 } }), f({ kind: 'reaction', me: { fastest: 0.3 } })].join(), 'true,false,false');
+});
+
+test('medals: Perfect Round games are the answer games that log wrong answers', function () {
+  const FF = fresh();
+  assertEqual(FF.Medals.PERFECT_GAMES.slice().sort().join(), ['bibleBooks', 'bibleQuiz', 'bibleVerseRush', 'bibleWhoAmI', 'familyQuiz', 'geoSpin', 'guessIt', 'guessWho', 'logoRush', 'numberChallenge', 'sayWhat', 'whatsMissing'].join());
+});
+
+test('medals: Word Master reads my own words', function () {
+  const FF = fresh();
+  const f = FF.Medals.find('wordMaster').feat;
+  assertEqual([f({ me: { words: 15 } }), f({ me: { words: 14 } })].join(), 'true,false');
 });

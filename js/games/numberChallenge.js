@@ -871,7 +871,7 @@ window.FF = window.FF || {};
       played.push({ item: item, ok: res.ok, given: given, res: res, who: entity });
       if (res.points > 0 || res.ok) {
         if (res.ok) { st.right++; totals.right++; if (st.fastest == null || ms < st.fastest) st.fastest = ms; }
-        api.scoring.add(entity.id, res.points, res.ok ? { correct: true, fastest: ms / 1000 } : null);
+        api.scoring.add(entity.id, res.points, res.ok ? { correct: true, fastest: ms / 1000 } : { wrong: true });
       } else {
         api.scoring.add(entity.id, 0, { wrong: true });
       }
