@@ -39,6 +39,11 @@ const BEST_V2 = Object.assign({}, BEST, {
   ".validate": "newData.hasChildren(['name', 'score', 't', 'v']) && " + V2 + " && " + SCORE + " && (!data.exists() || newData.child('score').val() > data.child('score').val())",
   v: { ".validate": true }
 });
+// The All games board (lbTotals): a player's bests in every game added up, so the cap is higher.
+// Like a best, it only goes up.
+const TOTAL = Object.assign({}, BEST_V2, {
+  ".validate": "newData.hasChildren(['name', 'score', 't', 'v']) && " + V2 + " && " + SCORE.replace("newData.child('score').val() <= 1000", "newData.child('score').val() <= 100000") + " && (!data.exists() || newData.child('score').val() > data.child('score').val())"
+});
 
 const counterNode = (nameCheck) => ({
   ".write": "auth != null",
@@ -97,6 +102,7 @@ const rules = {
         leaderboard: {
           celebrateTop: { ".validate": "newData.isNumber() && newData.val() >= 3 && newData.val() <= 100" },
           pinned: { "$i": { ".validate": "$i.matches(/^[0-9]$/) && newData.isString() && newData.val().matches(" + ID + ")" } },
+          placeholders: { ".validate": "newData.isBoolean()" },   // false: no placeholder scores (js/lbFill.js)
           "$other": { ".validate": false }
         },
         "$other": { ".validate": false }
@@ -201,7 +207,7 @@ const rules = {
         "$other": { ".validate": false }
       }
     },
-    // Per-game boards: each player's best this week and all time. featured is written by the server.
+    // Per-game boards: each player's best this week, this month and all time. featured is written by the server.
     leaderboards: {
       featured: { ".read": true },
       "$game": {
@@ -213,6 +219,14 @@ const rules = {
               ".read": ACCOUNT,
               ".indexOn": ["score"],
               ".validate": "$week.matches(/^[0-9]{4}-W[0-9]{2}$/)",
+              "$uid": BEST_V2
+            }
+          },
+          month: {
+            "$month": {
+              ".read": ACCOUNT,
+              ".indexOn": ["score"],
+              ".validate": "$month.matches(/^[0-9]{4}-[0-9]{2}$/)",
               "$uid": BEST_V2
             }
           },
@@ -236,6 +250,34 @@ const rules = {
         },
         "$other": { ".validate": false }
       }
+    },
+    // All games: each player's bests this week, this month and all time, added up (js/leaderboards.js).
+    lbTotals: {
+      s1: {
+        week: {
+          "$week": {
+            ".read": ACCOUNT,
+            ".indexOn": ["score"],
+            ".validate": "$week.matches(/^[0-9]{4}-W[0-9]{2}$/)",
+            "$uid": TOTAL
+          }
+        },
+        month: {
+          "$month": {
+            ".read": ACCOUNT,
+            ".indexOn": ["score"],
+            ".validate": "$month.matches(/^[0-9]{4}-[0-9]{2}$/)",
+            "$uid": TOTAL
+          }
+        },
+        all: {
+          ".read": ACCOUNT,
+          ".indexOn": ["score"],
+          "$uid": TOTAL
+        },
+        "$other": { ".validate": false }
+      },
+      "$other": { ".validate": false }
     },
     // WordShift's own daily puzzle board, written by the server only.
     wordshiftDaily: {

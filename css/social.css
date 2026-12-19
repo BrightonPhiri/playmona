@@ -106,18 +106,23 @@
 .social-empty, .social-loading { color: var(--muted); padding: var(--sp-3) 0; }
 
 /* ============ Leaderboard ============ */
-.lb { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.lb { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .lb__row {
-  display: flex; align-items: center; gap: var(--sp-3); padding: 8px var(--sp-3); border-radius: var(--r-md);
+  display: flex; align-items: center; gap: var(--sp-3); min-height: 60px; padding: 8px var(--sp-3) 8px 8px; border-radius: var(--r-md);
   background: var(--surface); border: 1px solid var(--border);
 }
-.lb__row.is-me { border-color: var(--accent); background: var(--accent-soft); }
-.lb__rank { width: 30px; flex: none; text-align: center; font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; }
-.lb__ava { width: 36px; height: 36px; flex: none; }
-.lb__name { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
-.lb__you { padding: 1px 8px; border-radius: var(--r-pill); background: var(--accent); color: var(--accent-text); font-size: var(--fs-xs); font-weight: 800; }
-.lb__meta { color: var(--muted); font-size: var(--fs-sm); font-weight: 700; font-variant-numeric: tabular-nums; }
-.lb__score { min-width: 56px; text-align: right; font-family: var(--font-display); font-size: var(--fs-lg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.lb__row.is-me { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 4px 0 0 var(--accent); }
+.lb__rank {
+  width: 34px; height: 34px; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%; background: var(--surface-2); font-weight: 800; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.lb__rank.rank-medal { background: none; }
+.lb__ava { width: 40px; height: 40px; flex: none; }
+.lb__name { flex: 1; min-width: 0; font-weight: 800; display: flex; align-items: center; gap: 6px; }
+.lb__name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb__you { flex: none; padding: 1px 8px; border-radius: var(--r-pill); background: var(--accent); color: var(--accent-text); font-size: var(--fs-xs); font-weight: 800; }
+.lb__meta { flex: none; color: var(--muted); font-size: var(--fs-sm); font-weight: 700; font-variant-numeric: tabular-nums; }
+.lb__score { flex: none; min-width: 48px; text-align: right; font-family: var(--font-display); font-size: var(--fs-lg); font-weight: 700; font-variant-numeric: tabular-nums; }
 
 /* ============ Challenge a friend ============ */
 .topic-grid { list-style: none; display: grid; gap: var(--sp-3); grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: var(--sp-4); }

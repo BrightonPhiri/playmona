@@ -8,6 +8,8 @@ const { loadFF, test, assert, assertEqual, ROOT } = require('./harness');
 
 const FILES = ['js/core.js', 'js/storage.js', 'js/scoring.js', 'js/data/avatars.js', 'js/avatars.js', 'js/players.js',
   'js/registry.js', 'js/auth.js', 'js/cloud.js', 'js/gameConfig.js', 'js/leaderboards.js', 'js/social.js'];
+// With placeholder scores (js/lbFill.js) loaded too, as on the site.
+const FILES_FILL = FILES.slice(0, FILES.indexOf('js/leaderboards.js')).concat(['js/lbFill.js'], FILES.slice(FILES.indexOf('js/leaderboards.js')));
 
 function boot() {
   const FF = loadFF(FILES);
@@ -88,16 +90,17 @@ test('leaderboards: the server\'s game list matches the app\'s rule (api/lib/Lea
 });
 
 /* ---------- Which results count ---------- */
-test('leaderboards: only solo games on the standard settings, by the account holder, count', async function () {
+test('leaderboards: every solo game by the account holder counts, on any settings', async function () {
   const FF = await signedIn(boot(), 'alice');
   const LB = FF.Leaderboards;
   const def = { id: 'quickTap', name: 'Quick Tap', category: 'reaction', players: [1, 8], modes: ['solo', 'turn'] };
   FF.Games.register(def);
   assertEqual(LB.unrankedReason(solo(def)), null, 'standard solo game counts');
-  assertEqual(LB.unrankedReason(solo(def, { difficulty: 'easy' })), 'settings');
-  assertEqual(LB.unrankedReason(solo(def, { length: 'short' })), 'settings');
-  assertEqual(LB.unrankedReason(solo(def, { timer: 30 })), 'settings');
-  assertEqual(LB.unrankedReason(solo(def, { clock: 120 })), 'settings');
+  [{ difficulty: 'easy' }, { length: 'short' }, { timer: 30 }, { clock: 120 }, { customRules: true }].forEach(function (x) {
+    assertEqual(LB.unrankedReason(solo(def, x)), null, 'counts: ' + JSON.stringify(x));
+    assertEqual(LB.challengeable(solo(def, x)), false, 'but is no challenge: ' + JSON.stringify(x));
+  });
+  assertEqual(LB.challengeable(solo(def)), true, 'standard solo run can be a challenge');
   assertEqual(LB.unrankedReason(solo(def, { room: true })), 'mode');
   assertEqual(LB.unrankedReason(solo(def, { tournament: true })), 'mode');
   assertEqual(LB.unrankedReason(solo(def, { variation: 'display' })), 'mode');
@@ -265,18 +268,45 @@ test('season 1: daily rows carry v: 2; from launch day on, rows without it are l
 });
 
 /* ---------- Game boards ---------- */
-test('boards: a score is kept only when it beats the player\'s best, on both boards', async function () {
+test('boards: a score is kept only when it beats the player\'s best, on week, month and all time', async function () {
   const FF = await signedIn(boot(), 'alice');
   const LB = FF.Leaderboards;
   const uid = FF.Auth.user().uid;
   let places = await LB.submitGame('guessFlag', 500);
-  assertEqual(places.map(function (p) { return [p.period, p.rank]; }), [['week', 1], ['all', 1]]);
+  assertEqual(places.map(function (p) { return [p.period, p.rank]; }), [['week', 1], ['month', 1], ['all', 1]]);
   places = await LB.submitGame('guessFlag', 300);
   assertEqual(places.length, 0, 'lower score: nothing written, no celebration');
   assertEqual((await FF.Cloud.get(LB.path('guessFlag', 'all') + '/' + uid)).score, 500);
   places = await LB.submitGame('guessFlag', 800);
-  assertEqual(places.length, 2);
+  assertEqual(places.length, 3);
   assertEqual((await FF.Cloud.get(LB.path('guessFlag', 'week') + '/' + uid)).score, 800);
+  assertEqual((await FF.Cloud.get(LB.path('guessFlag', 'month') + '/' + uid)).score, 800);
+  assert(/^leaderboards\/guessFlag\/s1\/month\/\d{4}-\d{2}$/.test(LB.path('guessFlag', 'month')), 'month path');
+});
+
+test('boards: All games adds up each player\'s bests, gains only', async function () {
+  const FF = await signedIn(boot(), 'alice');
+  const LB = FF.Leaderboards;
+  const uid = FF.Auth.user().uid;
+  await LB.submitGame('guessFlag', 50);
+  await LB.submitGame('quickTap', 30);
+  await LB.submitGame('guessFlag', 70);   // +20
+  await LB.submitGame('guessFlag', 10);   // lower: nothing
+  for (const period of LB.PERIODS) {
+    assertEqual((await FF.Cloud.get(LB.totalsPath(period) + '/' + uid)).score, 100, period);
+  }
+  assertEqual(LB.totalsPath('all'), 'lbTotals/s1/all');
+});
+
+test('boards: syncTotals brings a total up to the bests already saved', async function () {
+  const FF = await signedIn(boot(), 'alice');
+  ['guessFlag', 'quickTap'].forEach(function (id) { FF.Games.register({ id: id, name: id, category: 'quiz', players: [1, 8], modes: ['solo'] }); });
+  const LB = FF.Leaderboards;
+  const uid = FF.Auth.user().uid;
+  await FF.Cloud.set(LB.path('guessFlag', 'all') + '/' + uid, { name: 'a', score: 40, t: 1, v: 2 });
+  await FF.Cloud.set(LB.path('quickTap', 'all') + '/' + uid, { name: 'a', score: 25, t: 1, v: 2 });
+  await LB.syncTotals(true);
+  assertEqual((await FF.Cloud.get(LB.totalsPath('all') + '/' + uid)).score, 65);
 });
 
 test('boards: featured games put admin picks first, then the most played, then defaults', async function () {
@@ -328,6 +358,15 @@ test('rules: game boards take a higher score only, and the featured list is serv
     assert(/newData\.child\('score'\)\.val\(\) > data\.child\('score'\)\.val\(\)/.test(b['.validate']), 'only a better score');
   });
   assertEqual(lb.$game.s1.week.$week['.indexOn'], ['score']);
+  const month = lb.$game.s1.month.$month;
+  assert(/auth\.uid === \$uid/.test(month.$uid['.write']) && /> data\.child\('score'\)/.test(month.$uid['.validate']), 'month board: own row, higher only');
+  assert(/\[0-9\]\{4\}-\[0-9\]\{2\}/.test(month['.validate']), 'month key YYYY-MM');
+  const tot = rules.lbTotals.s1;
+  [tot.week.$week.$uid, tot.month.$month.$uid, tot.all.$uid].forEach(function (b) {
+    assert(/auth\.uid === \$uid/.test(b['.write']), 'totals: own row only');
+    assert(/<= 100000/.test(b['.validate']) && /> data\.child\('score'\)/.test(b['.validate']), 'totals: higher cap, only up');
+  });
+  assertEqual(rules.config.site.leaderboard.placeholders['.validate'], 'newData.isBoolean()');
   assert(rules.imposterSecrets, 'the hand-added Imposters rules are still there');
 });
 

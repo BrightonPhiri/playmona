@@ -112,7 +112,7 @@ window.FF = window.FF || {};
       var pinned = Array.isArray(lb.pinned) ? lb.pinned : Object.keys(lb.pinned || {}).sort().map(function (k) { return lb.pinned[k]; });
       return {
         maintenance: !!s.maintenance, payments: !!s.payments, announcement: s.announcement || '', guest: guest, features: features,
-        leaderboard: { celebrateTop: typeof lb.celebrateTop === 'number' ? lb.celebrateTop : 20, pinned: pinned.filter(function (id) { return typeof id === 'string'; }) }
+        leaderboard: { celebrateTop: typeof lb.celebrateTop === 'number' ? lb.celebrateTop : 20, pinned: pinned.filter(function (id) { return typeof id === 'string'; }), placeholders: lb.placeholders !== false }
       };
     }
   };
