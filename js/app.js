@@ -973,6 +973,14 @@ window.FF = window.FF || {};
         bd.appendChild(document.createTextNode(t('online', 'Online')));
         badges.appendChild(bd);
       }
+      if (FF.Offline && FF.Offline.isSaved(def.id)) {
+        // Icon only: cards are narrow on phones and may already show Online.
+        var ob = FF.ui.span('badge badge--offline');
+        ob.title = t('offlineReady', 'Ready to play offline');
+        ob.appendChild(icon('download'));
+        ob.appendChild(FF.ui.span('sr-only', t('offlineReady', 'Ready to play offline')));
+        badges.appendChild(ob);
+      }
       if (badges.firstChild) card.appendChild(badges);
 
       var fav = FF.ui.el('button', { type: 'button', class: 'fav-toggle' });
@@ -1175,6 +1183,8 @@ window.FF = window.FF || {};
 
         if (FF.Players.isTemporary()) main.appendChild(FF.App.demoBanner());
         else if (FF.Auth.isGuest()) main.appendChild(FF.App.guestBanner());
+        var offBanner = FF.Offline && FF.Offline.offlineBanner();
+        if (offBanner) main.appendChild(offBanner);
 
         var top = FF.ui.div('home-top');
         var hero = FF.ui.el('section', { class: 'home-hero on-art', 'aria-labelledby': 'home-title' });
@@ -1476,6 +1486,7 @@ window.FF = window.FF || {};
             { id: 'appearance', label: t('appearance', 'Appearance'), icon: 'palette' },
             { id: 'sound', label: t('sound', 'Sound'), icon: 'speaker' },
             { id: 'gameplay', label: t('gameplay', 'Gameplay'), icon: 'game-controller' },
+            { id: 'offline', label: t('offlineTab', 'Offline'), icon: 'download' },
             { id: 'privacy', label: t('privacyData', 'Privacy and data'), icon: 'shield' },
             { id: 'about', label: t('about', 'About'), icon: 'info' }
           ],
@@ -1643,6 +1654,8 @@ window.FF = window.FF || {};
           FF.UI.settingRow(t('musicVolume', 'Music volume'), musicVol)
         ]);
       },
+
+      offline: function (panel) { FF.Offline.settingsPanel(panel); },
 
       gameplay: function (panel) {
         FF.App.settingsSection(panel, 'game-controller', t('gameplay', 'Gameplay'), [

@@ -28,7 +28,8 @@ window.FF = window.FF || {};
     'roomIdentity', 'migratedFromFamilyFun', 'migratedFromPlayMora', 'legacyClaimedBy', 'lastTab',
     'guestId', 'guestProfile', 'guestUpgrade', 'playerCount', 'installDismissed', 'devCloud',
     'gameConfig', 'installTracked', 'installPending', 'trackSeen', 'guestNumber', 'visitorId', 'visitDay',
-    'medalInbox'   // Celebration phone games -> medals (js/medals.js drainInbox)
+    'medalInbox',  // Celebration phone games -> medals (js/medals.js drainInbox)
+    'offlineGames' // games saved for offline play on this device (js/offline.js)
   ];
 
   FF.Storage = {

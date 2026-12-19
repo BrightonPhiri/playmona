@@ -7,6 +7,8 @@
    ============================================================ */
 var CACHE = 'playmona-v6';
 var SDK_HOST = 'https://www.gstatic.com/firebasejs/';
+// Games the player downloaded for offline play (js/offline.js). Kept across deploys.
+var OFFLINE = 'playmona-offline';
 
 /* Our own files are always rechecked with the server (cheap when unchanged).
    The host once told browsers to keep files for years; without this a
@@ -42,7 +44,7 @@ self.addEventListener('install', function (event) {
 
 self.addEventListener('activate', function (event) {
   event.waitUntil(caches.keys().then(function (keys) {
-    return Promise.all(keys.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); }));
+    return Promise.all(keys.filter(function (k) { return k !== CACHE && k !== OFFLINE; }).map(function (k) { return caches.delete(k); }));
   }).then(function () { return self.clients.claim(); }));
 });
 
