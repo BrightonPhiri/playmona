@@ -1,6 +1,10 @@
 # PlayMona: Apache rules for the site root (nginx sits in front; see docs/deploy.md).
 # nginx maps /play and /privacy itself and passes other addresses on to Apache.
 Options -Indexes
+
+# The app manifest (browsers and install checks expect this type, not a plain download).
+AddType application/manifest+json .webmanifest
+
 RewriteEngine On
 
 # Uploaded files (profile photos) are never run as code.
