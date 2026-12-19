@@ -221,7 +221,7 @@ test('wordshift: the sweep forgets daily tries from before yesterday', function 
     eq(['2027-01-14', '2027-01-15'], array_keys((array) $w['rtdb']->get('wordshiftDailyTries')));
 });
 
-test('wordshift: only Classic on a Normal puzzle reaches the week and all-time boards', function () {
+test('wordshift: any settings reach the week, month and all-time boards and the All games total', function () {
     $w = wsWorld();
     $easy = null;
     foreach (WordShift::bank() as $q) { if ($q['lv'] === 'easy') { $easy = $q['id']; break; } }
@@ -229,12 +229,19 @@ test('wordshift: only Classic on a Normal puzzle reaches the week and all-time b
     $b = $w['ws']->begin(ann(), ['puzzleId' => $easy, 'mode' => 'classic'], WS_T0);
     $r = $w['ws']->finish(ann(), ['ticket' => $b['ticket'], 'moves' => $route, 'invalid' => 0], WS_T0 + 5000);
     eq(true, $r['finished']);
-    eq(false, $r['ranked'], 'an Easy puzzle is scored but not ranked');
+    eq(true, $r['ranked'], 'an Easy puzzle counts');
     eq(true, $r['score'] > 0);
+    eq(['week', 'month', 'all'], array_map(fn($p) => $p['period'], $r['places']));
+    $month = gmdate('Y-m', intdiv(WS_T0, 1000));
+    eq($r['score'], $w['rtdb']->get('leaderboards/wordShift/s1/month/' . $month . '/ann')['score']);
+    eq($r['score'], $w['rtdb']->get('lbTotals/s1/all/ann')['score'], 'the All games total gains the new best');
     [, $route2] = wsPuzzle('n2');
     $b = $w['ws']->begin(ann(), ['puzzleId' => 'n2', 'mode' => 'timed', 'seconds' => 180], WS_T0);
-    eq(false, $w['ws']->finish(ann(), ['ticket' => $b['ticket'], 'moves' => $route2, 'invalid' => 0], WS_T0 + 5000)['ranked'], 'Time Challenge is not ranked');
-    eq(null, $w['rtdb']->get('leaderboards/wordShift/s1/all/ann'));
+    $r2 = $w['ws']->finish(ann(), ['ticket' => $b['ticket'], 'moves' => $route2, 'invalid' => 0], WS_T0 + 5000);
+    eq(true, $r2['ranked'], 'Time Challenge counts too');
+    $best = max($r['score'], $r2['score']);
+    eq($best, $w['rtdb']->get('leaderboards/wordShift/s1/all/ann')['score']);
+    eq($best, $w['rtdb']->get('lbTotals/s1/all/ann')['score'], 'the total adds only what a best gained');
 });
 
 test('wordshift: the PHP scoring numbers match js/wordshift/rules.js', function () {
