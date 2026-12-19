@@ -132,20 +132,54 @@ test('endScreen: places arrive late, replace the checking line, and are ignored 
   v3.setPlaces([{ period: 'week', rank: 1 }]);   // must not throw
 });
 
-test('endScreen: actions are one size, and the first primary is marked', function () {
+test('endScreen: the primary action is one wide button, the rest one even row of tiles', function () {
   const { FF, root } = setup();
   let clicked = 0;
   FF.EndScreen.render(root, { kind: 'normal', ranked: [ME], actions: [
+    { id: 'otherGame', label: 'Choose another game', short: 'Games', icon: 'game-controller', onClick: function () {} },
     { id: 'playAgain', label: 'Play again', icon: 'restart', primary: true, onClick: function () { clicked++; } },
+    { id: 'changeSettings', label: 'Change settings', short: 'Settings', icon: 'sliders', onClick: function () {} },
     { id: 'home', label: 'Home', icon: 'house', onClick: function () {} }
   ] });
   const btns = allTag(findClass(root, 'end-actions'), 'BUTTON');
-  assertEqual(btns.length, 2);
-  btns.forEach(function (b) { assert(b.className.indexOf('btn-lg') !== -1, 'one size: ' + b.className); });
-  assert(btns[0].className.indexOf('btn-primary') !== -1, 'primary marked');
-  assertEqual(btns[1].className.indexOf('btn-primary'), -1);
+  assertEqual(btns.length, 4);
+  // The primary comes first, wide, whatever its place in the list.
+  assertEqual(btns[0].dataset.action, 'playAgain');
+  assert(btns[0].className.indexOf('btn-primary') !== -1 && btns[0].className.indexOf('end-main') !== -1, 'main button: ' + btns[0].className);
+  const more = findClass(root, 'end-actions__more');
+  assertEqual(allTag(more, 'BUTTON').length, 3);
+  assertEqual(more.style['--n'] || more.style.getPropertyValue && more.style.getPropertyValue('--n'), '3');
+  btns.slice(1).forEach(function (b) {
+    assert(b.className.indexOf('end-tile') !== -1, 'tile: ' + b.className);
+    assertEqual(b.className.indexOf('btn-primary'), -1);
+  });
+  // Tiles show the short label but keep the full one for screen readers.
+  assert(textOf(btns[1]).indexOf('Games') !== -1, 'short label');
+  assertEqual(btns[1].getAttribute('aria-label'), 'Choose another game');
   btns[0].dispatch('click');
   assertEqual(clicked, 1);
+});
+
+test('endScreen: one extra action is a wide button with its full label', function () {
+  const { FF, root } = setup();
+  FF.EndScreen.render(root, { kind: 'room', ranked: [ME], actions: [
+    { id: 'playAgain', label: 'Play again', icon: 'restart', primary: true, onClick: function () {} },
+    { id: 'backToRoom', label: 'Back to the room', short: 'Room', icon: 'users', onClick: function () {} }
+  ] });
+  const btns = allTag(findClass(root, 'end-actions'), 'BUTTON');
+  assertEqual(btns.length, 2);
+  assert(btns[1].className.indexOf('end-tile--wide') !== -1, 'wide: ' + btns[1].className);
+  assert(textOf(btns[1]).indexOf('Back to the room') !== -1, 'full label');
+});
+
+test('endScreen: stat tiles carry their count so the grid has no lone tile', function () {
+  const { FF, root } = setup();
+  const five = [1, 2, 3, 4, 5].map(function (i) { return { label: 'L' + i, value: String(i) }; });
+  FF.EndScreen.render(root, { kind: 'normal', ranked: [ME], summary: { stats: five }, actions: [] });
+  assertEqual(findClass(root, 'end-stats').getAttribute('data-n'), '5');
+  const r2 = setup();
+  r2.FF.EndScreen.render(r2.root, { kind: 'normal', ranked: [ME], summary: { stats: five.slice(0, 3), ring: { value: 0.5, label: 'Accuracy' } }, actions: [] });
+  assertEqual(findClass(r2.root, 'end-stats').getAttribute('data-n'), '4');
 });
 
 test('endScreen: a game can word its own best (a length, not points)', function () {

@@ -1,12 +1,15 @@
 /* PlayMona — the one end screen every game finishes on.
    Draw-only: FF.GameFlow.showResults builds the data, games send a
-   `summary` through api.end (see docs/superpowers/specs/2026-11-27-one-settings-one-end-design.md). */
+   `summary` through api.end (see docs/superpowers/specs/2026-11-27-one-settings-one-end-design.md).
+   Layout: a hero card (badge, title, score or podium), the table, even stat tiles,
+   medals and XP, the round list, then one wide main button over an even row of tiles. */
 (function () {
   'use strict';
   var FF = window.FF = window.FF || {};
 
   var MAX_STATS = 6;
   var MAX_STATS_WITH_RING = 3;
+  var CONFETTI_BITS = 14;
 
   function t(key, fallback, vars) { return FF.t ? FF.t(key, fallback, vars) : fallback; }
   function num(n) { return FF.util && FF.util.formatNumber ? FF.util.formatNumber(n || 0) : String(n || 0); }
@@ -49,6 +52,16 @@
     return b;
   }
 
+  // Decoration only: soft rays behind the badge and a sprinkle of confetti (placed by CSS).
+  function heroArt() {
+    var art = FF.ui.el('div', { class: 'end-hero__art', 'aria-hidden': 'true' });
+    art.appendChild(FF.ui.span('end-hero__rays'));
+    var bits = FF.ui.span('end-hero__bits');
+    for (var i = 0; i < CONFETTI_BITS; i++) bits.appendChild(FF.ui.span('end-hero__bit'));
+    art.appendChild(bits);
+    return art;
+  }
+
   function defaultTitle(ranked) {
     var top = ranked[0];
     if (!top) return t('wellPlayed', 'Well played!');
@@ -85,12 +98,12 @@
     order.forEach(function (i) {
       var r = ranked[i];
       if (!r) return;
-      var step = FF.ui.div('end-podium__step end-podium__step--' + (i + 1));
+      var step = FF.ui.div('end-podium__step end-podium__step--' + (i + 1) + (r.isMe ? ' is-me' : ''));
       if (FF.Players && FF.Players.avatarEl) step.appendChild(FF.Players.avatarEl(r, 'end-podium__face'));
       step.appendChild(FF.ui.span('end-podium__name', r.name || ''));
+      step.appendChild(FF.ui.span('end-podium__pts', num(r.points)));
       var block = FF.ui.div('end-podium__block');
-      block.appendChild(rankMedal(i));
-      block.appendChild(FF.ui.span('end-podium__pts', num(r.points)));
+      block.appendChild(FF.ui.el('span', { class: 'end-podium__place', 'aria-label': t('place', 'Place {n}', { n: i + 1 }) }, String(i + 1)));
       step.appendChild(block);
       box.appendChild(step);
     });
@@ -114,18 +127,24 @@
     return ol;
   }
 
+  // Even tiles: the count picks the grid in CSS (data-n), so no tile is ever left on its own row.
   function stats(s) {
-    var box = FF.ui.div('end-stats');
+    var count = (s.ring ? 1 : 0) + (s.stats || []).length;
+    var box = FF.ui.el('div', { class: 'end-stats', 'data-n': String(count) });
     if (s.ring) {
       var pct = Math.round(s.ring.value * 100);
+      var tile = FF.ui.div('end-stat end-stat--ring');
       var ring = FF.ui.el('div', { class: 'end-ring', role: 'img', 'aria-label': s.ring.label + ' ' + pct + '%', style: { '--p': String(pct) } });
       ring.appendChild(FF.ui.span('end-ring__value', pct + '%'));
-      ring.appendChild(FF.ui.span('end-ring__label', s.ring.label));
-      box.appendChild(ring);
+      tile.appendChild(ring);
+      tile.appendChild(FF.ui.span('end-stat__label end-ring__label', s.ring.label));
+      box.appendChild(tile);
     }
     (s.stats || []).forEach(function (st) {
       var tile = FF.ui.div('end-stat');
-      if (st.icon) tile.appendChild(icon(st.icon));
+      var chip = FF.ui.span('end-stat__icon');
+      chip.appendChild(icon(st.icon || 'sparkle'));
+      tile.appendChild(chip);
       tile.appendChild(FF.ui.span('end-stat__value', String(st.value == null ? '–' : st.value)));
       tile.appendChild(FF.ui.span('end-stat__label', String(st.label || '')));
       box.appendChild(tile);
@@ -199,13 +218,31 @@
     return { box: box, places: places };
   }
 
+  /* One wide main button (the first primary, else the first action), then every other
+     action as an equal tile in a single row: never two buttons with one left below. */
   function actionsRow(actions) {
     var row = FF.ui.div('end-actions');
-    (actions || []).forEach(function (a) {
-      var b = FF.UI.button(a.label, { class: 'btn-lg' + (a.primary ? ' btn-primary' : ''), icon: a.icon, onClick: a.onClick });
-      if (a.id) b.dataset.action = a.id;
-      row.appendChild(b);
-    });
+    actions = (actions || []).filter(Boolean);
+    if (!actions.length) return row;
+    var mainAt = 0;
+    for (var i = 0; i < actions.length; i++) { if (actions[i].primary) { mainAt = i; break; } }
+    var main = actions[mainAt];
+    var mb = FF.UI.button(main.label, { class: 'btn-lg end-main' + (main.primary ? ' btn-primary' : ''), icon: main.icon, onClick: main.onClick });
+    if (main.id) mb.dataset.action = main.id;
+    row.appendChild(mb);
+    var rest = actions.filter(function (a, j) { return j !== mainAt; });
+    if (rest.length) {
+      var single = rest.length === 1;   // one extra choice is a plain wide button with its full label
+      var more = FF.ui.el('div', { class: 'end-actions__more', style: { '--n': String(rest.length) } });
+      rest.forEach(function (a) {
+        var label = single ? a.label : (a.short || a.label);
+        var b = FF.UI.button(label, { class: 'end-tile' + (single ? ' end-tile--wide' : ''), icon: a.icon, ariaLabel: a.label, onClick: a.onClick });
+        b.title = a.label;
+        if (a.id) b.dataset.action = a.id;
+        more.appendChild(b);
+      });
+      row.appendChild(more);
+    }
     return row;
   }
 
@@ -214,27 +251,33 @@
     var ranked = data.ranked || [];
     var s = trim(data.summary);
     FF.ui.clear(container);
-    var root = FF.ui.el('main', { class: 'end-screen', 'aria-labelledby': 'end-title' });
+    var root = FF.ui.el('main', { class: 'end-screen' + (animate() ? '' : ' end-screen--still'), 'aria-labelledby': 'end-title' });
 
     var top = ranked[0];
     var tie = ranked.length > 1 && top && ranked.filter(function (r) { return (r.points || 0) === (top.points || 0); }).length > 1;
-    root.appendChild(badge(tie));
-    if (s.kicker) root.appendChild(FF.ui.el('p', { class: 'end-kicker' }, String(s.kicker)));
-    var title = s.headline || data.title || defaultTitle(ranked);
-    root.appendChild(FF.ui.el('h1', { class: 'end-title', id: 'end-title' }, String(title)));
-    if (s.note) root.appendChild(FF.ui.el('p', { class: 'end-subnote' }, String(s.note)));
 
-    if (ranked.length === 1) {
-      root.appendChild(bigScore(top.points || 0));
-    } else if (ranked.length > 1) {
-      root.appendChild(podium(ranked));
-      root.appendChild(table(ranked, s.lines));
-    }
+    var hero = FF.ui.el('section', { class: 'end-hero' + (ranked.length > 1 ? ' end-hero--group' : '') });
+    hero.appendChild(heroArt());
+    hero.appendChild(badge(tie));
+    if (s.kicker) hero.appendChild(FF.ui.el('p', { class: 'end-kicker' }, String(s.kicker)));
+    var title = s.headline || data.title || defaultTitle(ranked);
+    hero.appendChild(FF.ui.el('h1', { class: 'end-title', id: 'end-title' }, String(title)));
+    if (s.note) hero.appendChild(FF.ui.el('p', { class: 'end-subnote' }, String(s.note)));
+    if (ranked.length === 1) hero.appendChild(bigScore(top.points || 0));
+    else if (ranked.length > 1) hero.appendChild(podium(ranked));
     if (s.best) {
-      if (s.best.isNew) root.appendChild(FF.ui.el('p', { class: 'end-best end-best--new' }, t('endNewBest', 'New personal best!')));
-      else if (s.best.text) root.appendChild(FF.ui.el('p', { class: 'end-best' }, String(s.best.text)));
-      else if (s.best.value != null) root.appendChild(FF.ui.el('p', { class: 'end-best' }, t('endYourBest', 'Your best on these settings: {n}', { n: num(s.best.value) })));
+      if (s.best.isNew) {
+        var nb = FF.ui.el('p', { class: 'end-best end-best--new' });
+        nb.appendChild(icon('star-fill'));
+        nb.appendChild(FF.ui.span('', t('endNewBest', 'New personal best!')));
+        hero.appendChild(nb);
+      }
+      else if (s.best.text) hero.appendChild(FF.ui.el('p', { class: 'end-best' }, String(s.best.text)));
+      else if (s.best.value != null) hero.appendChild(FF.ui.el('p', { class: 'end-best' }, t('endYourBest', 'Your best on these settings: {n}', { n: num(s.best.value) })));
     }
+    root.appendChild(hero);
+
+    if (ranked.length > 1) root.appendChild(table(ranked, s.lines));
     if (s.stats || s.ring) root.appendChild(stats(s));
 
     // New medals sit with the results, before XP (js/medalsUI.js). Tapping one opens its pop-up.
