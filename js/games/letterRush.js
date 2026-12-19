@@ -59,7 +59,7 @@ window.FF = window.FF || {};
     roundSeconds: function (config) { return roundSeconds({ config: config || {} }); },
     deal: function (difficulty) { return deal({ config: { difficulty: difficulty } }); },
     endSummary: endSummary,
-    // Shared with Stacoend: the word-bank loading screen and the meaning sheet.
+    // Shared with Word Hooks (stacoend.js): the word-bank loading screen and the meaning sheet.
     whenReady: whenReady,
     showMeaning: showMeaning
   };
