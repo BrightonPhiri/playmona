@@ -1339,13 +1339,14 @@ window.FF = window.FF || {};
       return ranked.filter(function (r) { return r.isMe || r.id === 'me'; })[0] || ranked[0] || null;
     },
 
-    /* The buttons under the end screen, by kind of run. Every one is the same size (FF.EndScreen). */
+    /* The buttons under the end screen, by kind of run. The primary one is drawn wide; the rest share
+       one even row of tiles, which show `short` (FF.EndScreen). */
     _endActions: function (kind, ctx) {
       ctx = ctx || {};
       const t = FF.t;
       const flow = this;
       function gameId() { return flow.current && flow.current.def ? flow.current.def.id : null; }
-      const home = { id: 'home', label: t('navHome', 'Home'), icon: 'house', onClick: function () { FF.GameFlow.exitToHome(); } };
+      const home = { id: 'home', label: t('navHome', 'Home'), short: t('navHome', 'Home'), icon: 'house', onClick: function () { FF.GameFlow.exitToHome(); } };
       if (kind === 'room') {
         const list = [];
         if (ctx.isHost) list.push({ id: 'playAgain', label: t('playAgain', 'Play again'), icon: 'restart', primary: true, onClick: function () {
@@ -1354,14 +1355,14 @@ window.FF = window.FF || {};
             if (FF.RoomUI && FF.RoomUI.banner) FF.RoomUI.banner((err && err.message) || t('restartFailed', 'The room could not be restarted.'));
           });
         } });
-        list.push({ id: 'backToRoom', label: t('backToRoom', 'Back to the room'), icon: 'users', onClick: function () { FF.GameFlow.close('online'); } });
+        list.push({ id: 'backToRoom', label: t('backToRoom', 'Back to the room'), short: t('endShortRoom', 'Room'), icon: 'users', onClick: function () { FF.GameFlow.close('online'); } });
         return list;
       }
       if (kind === 'pastDaily') {
         return [{ id: 'playAgain', label: t('playAgain', 'Play again'), icon: 'restart', primary: true, onClick: function () {
           FF.Audio.play('roundStart');
           FF.Daily.startPast(ctx.pastDay, gameId());
-        } }, { id: 'dailyChallenges', label: t('dailyChallenges', 'Daily challenges'), icon: 'calendar', onClick: function () {
+        } }, { id: 'dailyChallenges', label: t('dailyChallenges', 'Daily challenges'), short: t('endShortDaily', 'Daily'), icon: 'calendar', onClick: function () {
           FF.GameFlow.close('home');
           FF.Daily.openPicker();
         } }, home];
@@ -1385,18 +1386,18 @@ window.FF = window.FF || {};
         FF.Audio.play('roundStart');
         FF.GameFlow.launch(gameId(), { skipIntro: true, replay: true });
       } }];
-      if (ctx.hasSetup) list.push({ id: 'changeSettings', label: t('endChangeSettings', 'Change settings'), icon: 'sliders', onClick: function () {
+      if (ctx.hasSetup) list.push({ id: 'changeSettings', label: t('endChangeSettings', 'Change settings'), short: t('endShortSettings', 'Settings'), icon: 'sliders', onClick: function () {
         FF.Audio.play('click');
         FF.GameFlow.launch(gameId(), { skipIntro: true });
       } });
-      if (ctx.canChallenge) list.push({ id: 'challenge', label: t('challengeFriend', 'Challenge a friend'), icon: 'swords', onClick: function () {
+      if (ctx.canChallenge) list.push({ id: 'challenge', label: t('challengeFriend', 'Challenge a friend'), short: t('endShortChallenge', 'Challenge'), icon: 'swords', onClick: function () {
         const cur = FF.GameFlow.current;
         FF.Access.gate('challenge', function () {
           const rec = FF.Challenge.fromRun(cur, ctx.results);
           FF.GameFlow.close('challenge', { id: rec.id, fresh: true });
         });
       } });
-      list.push({ id: 'otherGame', label: t('anotherGame', 'Choose another game'), icon: 'game-controller', onClick: function () { FF.GameFlow.close('games'); } });
+      list.push({ id: 'otherGame', label: t('anotherGame', 'Choose another game'), short: t('endShortGames', 'Games'), icon: 'game-controller', onClick: function () { FF.GameFlow.close('games'); } });
       list.push(home);
       return list;
     },
