@@ -184,13 +184,19 @@ window.FF = window.FF || {};
     },
     saveSite: function (site) { return this.set('config/site', site); },
 
-    /* Leaderboards (js/leaderboards.js): the celebration threshold and games shown first. */
-    saveLeaderboard: function (celebrateTop, pinned) {
+    /* Leaderboards (js/leaderboards.js): the celebration threshold, games shown first, and
+       whether placeholder scores (js/lbFill.js) fill the boards. */
+    saveLeaderboard: function (celebrateTop, pinned, placeholders) {
       var n = Math.round(Number(celebrateTop));
       var out = { celebrateTop: isFinite(n) ? Math.max(3, Math.min(100, n)) : 20 };
       var list = (pinned || []).filter(Boolean).slice(0, 10);
       if (list.length) out.pinned = list;
+      if (placeholders === false) out.placeholders = false;
       return this.set('config/site/leaderboard', out).then(function () { return out; });
+    },
+    // Placeholder scores on (true) or off (false) on every board at once.
+    setPlaceholders: function (on) {
+      return this.set('config/site/leaderboard/placeholders', !!on);
     },
     // A day's daily challenge game; null lets PlayMona pick it.
     setDailyGame: function (day, gameId) {

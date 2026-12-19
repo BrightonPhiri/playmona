@@ -12,7 +12,7 @@ namespace PlayMona;
  * - finish() replays the player's moves against the server's word list (api/data/wordshift-words.txt,
  *   made by tools/gen-wordshift.js), times the run by the server clock, scores it with SCORING
  *   (the same numbers as js/wordshift/rules.js; a test compares them) and writes the boards itself:
- *   leaderboards/wordShift/s1 (week + all time, season 1: rows carry v 2), wordshiftDaily/<day> for WordShift's own daily puzzle,
+ *   leaderboards/wordShift/s1 (week, month + all time, plus lbTotals for All games, season 1: rows carry v 2), wordshiftDaily/<day> for WordShift's own daily puzzle,
  *   and daily/<day> when WordShift is the platform's daily game. Phones may not write those.
  */
 class WordShift
@@ -28,6 +28,7 @@ class WordShift
     private const GRACE_MS = 5_000;               // a Time Challenge finish this late still counts
     private const TICKET_TTL_MS = 6 * 3600 * 1000;
     private const MAX_SCORE = 1_000;              // as FF.Leaderboards.MAX_SCORE
+    private const MAX_TOTAL = 100_000;            // as FF.Leaderboards.MAX_TOTAL: the All games board
     private const SEASON = 's1';                  // as FF.Leaderboards.SEASON: boards since the smaller points
 
     private static ?array $bank = null;
@@ -193,14 +194,27 @@ class WordShift
             $out['ranked'] = true;
             return $out;
         }
-        // As every leaderboard game: only the standard settings (Classic, a Normal puzzle) count.
-        if ($timed || ($p['lv'] ?? '') !== 'normal') return $out;
+        // As every leaderboard game: any solo run counts, on any settings (js/leaderboards.js).
         $week = gmdate('o-\WW', intdiv($now, 1000));
+        $month = gmdate('Y-m', intdiv($now, 1000));
         $board = 'leaderboards/' . self::GAME . '/' . self::SEASON . '/';
-        foreach (['week' => $board . 'week/' . $week . '/' . $user->uid, 'all' => $board . 'all/' . $user->uid] as $period => $at) {
+        $totals = 'lbTotals/' . self::SEASON . '/';
+        $boards = [
+            'week' => [$board . 'week/' . $week, $totals . 'week/' . $week],
+            'month' => [$board . 'month/' . $month, $totals . 'month/' . $month],
+            'all' => [$board . 'all', $totals . 'all'],
+        ];
+        foreach ($boards as $period => [$path, $totalPath]) {
+            $at = $path . '/' . $user->uid;
             $cur = $this->rtdb->get($at);
-            if (is_array($cur) && is_numeric($cur['score'] ?? null) && $cur['score'] >= $out['score']) continue;
+            $was = is_array($cur) && is_numeric($cur['score'] ?? null) ? (int) $cur['score'] : 0;
+            if ($was >= $out['score']) continue;
             $this->rtdb->set($at, $who + ['score' => $out['score'], 't' => $now, 'v' => 2]);
+            // The All games board adds up a player's bests: add what this best gained.
+            $tAt = $totalPath . '/' . $user->uid;
+            $total = $this->rtdb->get($tAt);
+            $sum = (is_array($total) && is_numeric($total['score'] ?? null) ? (int) $total['score'] : 0) + ($out['score'] - $was);
+            $this->rtdb->set($tAt, $who + ['score' => min(self::MAX_TOTAL, $sum), 't' => $now, 'v' => 2]);
             $out['places'][] = ['period' => $period, 'best' => $out['score']];
         }
         $out['ranked'] = true;

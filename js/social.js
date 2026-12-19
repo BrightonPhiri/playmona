@@ -207,7 +207,7 @@ window.FF = window.FF || {};
     wouldBeRank: function (key, score) {
       var uid = me().uid;
       if (!uid || !FF.Cloud || !FF.Cloud.available()) return Promise.resolve(null);
-      return FF.Leaderboards.top('daily/' + key, 1000).then(function (rows) {
+      return FF.Leaderboards.rows('daily/' + key, 1000).then(function (rows) {
         var above = (rows || []).filter(function (r) { return r.key !== uid && r.score > score; }).length;
         return above + 1;
       }, function () { return null; });
@@ -392,7 +392,7 @@ window.FF = window.FF || {};
     },
 
     board: function (key) {
-      return FF.Leaderboards.top('daily/' + (key || this.key()), 50);
+      return FF.Leaderboards.rows('daily/' + (key || this.key()), 50);
     },
 
     shareText: function (d) {

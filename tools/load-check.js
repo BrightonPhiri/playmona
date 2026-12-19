@@ -42,6 +42,7 @@ const ORDER = [
   'js/sync.js',
   'js/authUI.js',
   'js/cloud.js',
+  'js/lbFill.js',
   'js/leaderboards.js',
   'js/social.js',
   'js/data/quiz.js',
