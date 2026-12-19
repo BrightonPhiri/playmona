@@ -93,24 +93,6 @@
     setPaused(paused);
   })();
 
-  /* ---------- Live player count (Firebase, read-only, no sign-in) ---------- */
-  (function playerCount() {
-    var el = $('#player-count');
-    if (!el) return;
-    function render(n) {
-      n = Math.max(1, Number(n) || 1);
-      var text = n >= 1e6 ? (Math.floor(n / 1e5) / 10) + 'M' : n >= 1e4 ? Math.floor(n / 1e3) + 'K' : n >= 1e3 ? (Math.floor(n / 100) / 10) + 'K' : String(n);
-      el.textContent = text.replace('.0', '') + '+';
-    }
-    render(store('playerCount'));
-    var cfg = window.FF && window.FF.FirebaseConfig;
-    if (!cfg || !cfg.databaseURL || !window.fetch) return;
-    fetch(cfg.databaseURL.replace(/\/$/, '') + '/stats/players.json')
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (n) { if (typeof n === 'number') { store('playerCount', n); render(n); } })
-      .catch(function () {});
-  })();
-
   /* ---------- Install banner ---------- */
   (function installBanner() {
     var box = $('#install');
