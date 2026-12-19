@@ -810,6 +810,9 @@ window.FF = window.FF || {};
           body.appendChild(soundBox);
         }
 
+        // ---- Offline ----
+        if (FF.Offline && FF.Offline.supports(def.id) && !config.room) body.appendChild(FF.Offline.detailsRow(def));
+
         page.appendChild(body);
 
         // ---- Call to action ----

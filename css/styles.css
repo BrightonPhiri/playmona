@@ -1462,3 +1462,16 @@ body.reader-open { overflow: hidden; }
   .qp-pick__text { padding: var(--sp-2) var(--sp-3) var(--sp-3); }
   .qp-pick:hover { transform: translateY(-2px); }
 }
+
+/* ---- Offline games (js/offline.js) ---- */
+.badge--offline { background: var(--accent-soft); color: var(--accent); }
+.offline-row { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+.offline-row > .icon-svg { font-size: 1.4rem; color: var(--accent); flex: none; }
+.offline-row__text { flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 2px; }
+.offline-game { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) 0; border-bottom: 1px solid var(--border); }
+.offline-game:last-of-type { border-bottom: 0; }
+.offline-game__cover { width: 52px; height: 52px; flex: none; border-radius: var(--r-sm); background-color: var(--surface-2); background-size: cover; background-position: center; }
+.offline-game__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.offline-game__act { display: flex; align-items: center; gap: var(--sp-2); flex: none; }
+.offline-all { margin-top: var(--sp-3); align-self: flex-start; }
+.offline-banner__games { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); font-weight: 400; }

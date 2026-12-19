@@ -184,4 +184,5 @@ window.FF = window.FF || {};
     return !!(c && c.apiKey && c.databaseURL && String(c.apiKey).indexOf('AIza') === 0);
   };
   FF.Net.SDK_VERSION = SDK_VERSION;
+  FF.Net.SDK_URLS = SDK_FILES.map(function (f) { return SDK_BASE + f; });
 })();

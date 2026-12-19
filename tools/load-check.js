@@ -29,6 +29,7 @@ const ORDER = [
   'js/icons.js',
   'js/icons-custom.js',
   'js/registry.js',
+  'js/offline.js',
   'js/navigation.js',
   'js/gameUI.js',
   'js/endScreen.js',
