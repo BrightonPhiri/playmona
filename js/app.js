@@ -245,7 +245,7 @@ window.FF = window.FF || {};
       var challengeCode = FF.Challenge && FF.Challenge.codeFromUrl();
       if (challengeCode) { FF.Challenge.openCode(challengeCode); return; }
       var joinCode = (FF.Room && FF.Room.codeFromUrl) ? FF.Room.codeFromUrl() : null;
-      if (joinCode && onlineEnabled() && !shown('rooms')) {
+      if (joinCode && onlineEnabled() && FF.Features && !FF.Features.open('rooms')) {
         FF.UI.toast(t('featureOff', 'That is not available right now.'));
       } else if (joinCode && onlineEnabled()) {
         FF.Nav.go('online');
@@ -805,8 +805,9 @@ window.FF = window.FF || {};
       var switchKey = VIEW_SWITCH[view];
       if (site.maintenance) {
         main.appendChild(FF.App.maintenancePanel());
-      } else if (switchKey && !shown(switchKey)) {
-        main.appendChild(FF.Features.offPanel());
+      } else if (switchKey && FF.Features && !FF.Features.open(switchKey)) {
+        // Switched off: the break page, for admins too (they can open it anyway from there).
+        main.appendChild(FF.Features.offPanel(switchKey, function () { FF.App.render(view, params); }));
       } else if (feature && FF.Access && !FF.Access.canUse(feature)) {
         main.appendChild(FF.Access.lockedPanel(feature));
       } else {

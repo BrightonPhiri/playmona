@@ -131,24 +131,31 @@ window.FF = window.FF || {};
       var self = this;
       return ['rooms', 'liveMatch', 'celebrations', 'watch', 'daily', 'challenge'].some(function (k) { return self.shown(k); });
     },
-    // Run fn when the feature is showing; otherwise say it is not available.
-    gate: function (key, fn) {
-      if (this.shown(key)) return fn();
+    /* Can this device go in right now? On for players, or an admin who chose
+       "Open anyway" on the break page during this visit. An off feature shows its
+       break page to everyone first, admins included, so a switch does what it says. */
+    _adminOpened: {},
+    open: function (key) { return this.on(key) || (!!this._adminOpened[key] && this.isAdmin()); },
+    // Run fn when the feature is open; otherwise show its break page (in main) or say so.
+    gate: function (key, fn, main) {
+      if (this.open(key)) return fn();
+      if (main) { FF.ui.clear(main); main.appendChild(this.offPanel(key, fn)); return; }
       if (FF.UI && FF.UI.toast) FF.UI.toast(t('featureOff', 'That is not available right now.'));
     },
-    /* A full page in place of a switched-off screen. */
-    offPanel: function () {
-      var box = FF.ui.el('section', { class: 'locked-panel' });
-      var ic = FF.ui.span('locked-panel__icon');
-      ic.appendChild(FF.Icons.icon('moon'));
-      box.appendChild(ic);
-      box.appendChild(FF.ui.el('h1', { class: 'page-title' }, t('featureOffTitle', 'Not available right now')));
-      box.appendChild(FF.ui.el('p', { class: 'page-sub' }, t('featureOffBody', 'This part of PlayMona is taking a break. There are plenty of games to play in the meantime.')));
-      var acts = FF.ui.div('btn-stack locked-panel__actions');
-      acts.appendChild(FF.UI.button(t('navGames', 'Games'), { class: 'btn-lg btn-primary', icon: 'game-controller', onClick: function () { FF.Nav.go('games'); } }));
-      acts.appendChild(FF.UI.button(t('navHome', 'Home'), { class: 'btn-lg', icon: 'house', onClick: function () { FF.Nav.go('home'); } }));
-      box.appendChild(acts);
-      return box;
+    /* A full page in place of a switched-off screen (js/featureSwitch.js draws it).
+       onOpen: what "Open anyway" does for an admin. */
+    offPanel: function (key, onOpen) {
+      var self = this;
+      if (!FF.FeatureSwitch || !FF.FeatureSwitch.breakPage) {
+        var box = FF.ui.el('section', { class: 'locked-panel' });
+        box.appendChild(FF.ui.el('h1', { class: 'page-title' }, t('featureOffTitle', 'Not available right now')));
+        return box;
+      }
+      return FF.FeatureSwitch.breakPage(key, {
+        onGames: function () { FF.Nav.go('games'); },
+        onHome: function () { FF.Nav.go('home'); },
+        onOpen: (onOpen && this.isAdmin()) ? function () { self._adminOpened[key] = true; onOpen(); } : null
+      });
     }
   };
 

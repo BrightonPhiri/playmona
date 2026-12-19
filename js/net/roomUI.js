@@ -468,6 +468,11 @@ window.FF = window.FF || {};
         if (o.feature && FF.Features) {
           if (!FF.Features.shown(o.feature)) return;
           hidden = FF.Features.adminOnly(o.feature);
+          // Off for players: an admin's tap shows the break page first, with Open anyway.
+          if (hidden) {
+            var go = o.onClick;
+            o.onClick = function () { FF.Features.gate(o.feature, go, main); };
+          }
         }
         var li = FF.ui.el('li', { class: 'mode-card-item' });
         var b = FF.ui.el('button', { type: 'button', class: 'mode-card mode-card--' + o.tone, 'aria-describedby': o.id + '-desc' });

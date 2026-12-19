@@ -186,6 +186,16 @@ window.FF = window.FF || {};
       return streak;
     },
 
+    /* XP for one finished game. Kept small so levels take real play: a great solo
+       game is at most 25 XP (5 + 20), so level 2 (100 XP) takes at least 4 games and
+       usually 5 to 8; level 5 about 25 to 40 games; level 10 well over 100.
+       The level curve below is unchanged, so nobody's level drops. */
+    XP: { play: 5, pointsPer: 5, pointsCap: 20, win: 10 },
+    // XP for my points in one game: one per 5 points, rounded up, up to 20.
+    pointsXp: function (points) {
+      return Math.min(this.XP.pointsCap, Math.ceil(Math.max(0, points || 0) / this.XP.pointsPer));
+    },
+
     // Level from XP: each level needs 50 XP more than the one before.
     level: function (xp) {
       xp = Math.max(0, xp || 0);
@@ -229,7 +239,7 @@ window.FF = window.FF || {};
       const keys = Object.keys(s.daily).sort();
       while (keys.length > 62) delete s.daily[keys.shift()];
       if (category) s.byCategory[category] = (s.byCategory[category] || 0) + 1;
-      s.xp = (s.xp || 0) + 10;
+      s.xp = (s.xp || 0) + this.XP.play;
       if (gameName) {
         s.recent = s.recent || [];
         s.recent.unshift({ id: gameId, name: gameName, at: Date.now() });
@@ -268,13 +278,13 @@ window.FF = window.FF || {};
       const meId = data.meId || 'me';
       const me = ranked.filter(function (r) { return r && (r.isMe || r.id === meId); })[0];
       if (me) {
-        // Half the game's points, rounded up, up to 50 (points are small now: no award is above 10).
-        s.xp = (s.xp || 0) + Math.min(50, Math.ceil(Math.max(0, me.points || 0) / 2));
+        // One XP per 5 points, up to 20 (see XP above).
+        s.xp = (s.xp || 0) + this.pointsXp(me.points);
         const top = ranked[0];
         const tie = ranked.length > 1 && ranked[1].points === top.points;
         if (ranked.length > 1 && top === me && top.points > 0 && !tie) {
           s.myWins = (s.myWins || 0) + 1;
-          s.xp += 25;
+          s.xp += this.XP.win;
         }
       }
       this.save(s);
