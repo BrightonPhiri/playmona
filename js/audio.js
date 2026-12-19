@@ -29,15 +29,19 @@ window.FF = window.FF || {};
 
   FF.Audio = {
     ctx: null,
-    effectsEnabled: true,
+    /* Sound effects on/off and their volume are saved per account. They are read
+       from storage every time, so the signed-in account's choice always applies:
+       init() runs before anyone is signed in, and sync can bring a change from
+       another device. (Reading them once at start let taps click with sound off.) */
+    get effectsEnabled() { return FF.Storage.get('sound', true) !== false; },
+    set effectsEnabled(on) { FF.Storage.set('sound', !!on); },
+    get volume() { var v = Number(FF.Storage.get('volume', 0.7)); return isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.7; },
+    set volume(v) { FF.Storage.set('volume', v); },
     musicEnabled: false,   // off until the player turns it on
-    volume: 0.7,        // sound effects
     musicVolume: 1,     // music: the song's own level unless the player lowers it
 
     init: function () {
-      this.effectsEnabled = FF.Storage.get('sound', true);
       this.musicEnabled = FF.Storage.get('music', false);
-      this.volume = FF.Storage.get('volume', 0.7);
       this.musicVolume = FF.Storage.get('musicVolume', 1);
       FF.Storage.remove('musicMode');   // the old built-in tunes are gone
     },
@@ -78,7 +82,7 @@ window.FF = window.FF || {};
       if (this._musicBlocked) this._playMusic();
     },
 
-    setEffects: function (on) { this.effectsEnabled = !!on; FF.Storage.set('sound', !!on); },
+    setEffects: function (on) { FF.Storage.set('sound', !!on); },
     setMusic: function (on) {
       this.musicEnabled = !!on; FF.Storage.set('music', !!on);
       if (on) this._playMusic(); else this._pauseMusic();
@@ -93,7 +97,7 @@ window.FF = window.FF || {};
     onMusicChange: function (fn) { this._musicListeners.push(fn); },
     _musicListeners: [],
     setVolume: function (v) {
-      this.volume = FF.util.clamp(v, 0, 1); FF.Storage.set('volume', this.volume);
+      FF.Storage.set('volume', FF.util.clamp(v, 0, 1));
     },
     setMusicVolume: function (v) {
       this.musicVolume = FF.util.clamp(v, 0, 1); FF.Storage.set('musicVolume', this.musicVolume);

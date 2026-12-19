@@ -179,6 +179,17 @@
         bar.appendChild(FF.ui.el('span', { class: 'end-xp__fill', style: { width: Math.round((lv.progress || 0) * 100) + '%' } }));
         xp.appendChild(bar);
         xp.appendChild(FF.ui.span('end-xp__into', lv.into + ' / ' + lv.need));
+        // This game took the player up a level: say so, clearly.
+        var was = FF.Stats.level(Math.max(0, (data.xp.total || 0) - (data.xp.gained || 0)));
+        if (lv.level > was.level) {
+          xp.classList.add('end-xp--up');
+          var up = FF.ui.div('end-xp__up');
+          up.setAttribute('role', 'status');
+          if (FF.Icons) up.appendChild(FF.Icons.icon('star-fill'));
+          up.appendChild(FF.ui.span('', t('endLevelUp', 'Level up! You reached level {n}', { n: lv.level })));
+          xp.insertBefore(up, xp.firstChild);
+          if (FF.Audio && FF.Audio.play) setTimeout(function () { FF.Audio.play('streak'); }, 400);
+        }
       }
       box.appendChild(xp);
     }

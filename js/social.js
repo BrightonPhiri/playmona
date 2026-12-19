@@ -605,7 +605,7 @@ window.FF = window.FF || {};
         onDone: function (r) {
           rec.me = { score: r.score, correct: r.correct, ms: Math.round(r.ms) };
           self._put(rec);
-          addXp(10 + r.correct * 3, r.correct, r.total);
+          addXp(5 + r.correct * 2, r.correct, r.total);
           self._post(rec);
           self._medal('challengeSent');
           FF.Nav.go('challenge', { id: rec.id, fresh: true });
@@ -634,7 +634,7 @@ window.FF = window.FF || {};
             me: { score: r.score, correct: r.correct, ms: Math.round(r.ms) } };
           self._put(rec);
           delete self._incoming[id];
-          addXp(10 + r.correct * 3, r.correct, r.total);
+          addXp(5 + r.correct * 2, r.correct, r.total);
           self._post(rec);
           self._medalsPlayed(r.score, c.from);
           FF.Nav.go('challenge', { id: rec.id });

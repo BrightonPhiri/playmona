@@ -1189,9 +1189,13 @@ window.FF = window.FF || {};
       if (cur.config.room && FF.Room && FF.Room.current()) {
         if (cur.roomEnding) return;
         cur.roomEnding = true;
-        const xpBeforeRoom = this._xpNow();
-        FF.Stats.recordGamePlayed(cur.def.id, cur.def.name, cur.def.category);
-        FF.Recents.add(cur.def.id, cur.def.name);
+        const xpBeforeRoom = cur.xpBeforeRoom != null ? cur.xpBeforeRoom : this._xpNow();
+        cur.xpBeforeRoom = xpBeforeRoom;
+        if (!cur.playRecorded) {
+          cur.playRecorded = true;
+          FF.Stats.recordGamePlayed(cur.def.id, cur.def.name, cur.def.category);
+          FF.Recents.add(cur.def.id, cur.def.name);
+        }
         const flow = this;
         const mySummary = results.summary || null;
         this._completeRoomResults(cur).then(function (snapshot) {
