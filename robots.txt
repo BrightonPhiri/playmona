@@ -1,0 +1,7 @@
+# PlayMona. Cloudflare may add its own content-signal lines above these.
+User-agent: *
+Disallow: /admin
+Disallow: /api/
+Disallow: /uploads/
+
+Sitemap: https://playmona.com/sitemap.xml
