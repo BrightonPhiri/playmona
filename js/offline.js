@@ -36,6 +36,12 @@ window.FF = window.FF || {};
   };
   var GAMES = Object.keys(PACKS);
 
+  /* A game's pack plus the data files the app loads when it opens (js/lazy.js). */
+  function pack(id) {
+    var list = PACKS[id] ? PACKS[id]() : [];
+    return PACKS[id] && FF.Lazy ? list.concat(FF.Lazy.urls(id)) : list;
+  }
+
   function supported() {
     return typeof window !== 'undefined' && 'caches' in window && 'serviceWorker' in navigator &&
       (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1');
@@ -88,7 +94,7 @@ window.FF = window.FF || {};
     return out;
   }
 
-  function gameUrls(id) { return unique(PACKS[id] ? PACKS[id]() : []); }
+  function gameUrls(id) { return unique(pack(id)); }
 
   function open() { return caches.open(CACHE); }
 
@@ -139,7 +145,7 @@ window.FF = window.FF || {};
     coreUrls: coreUrls,
     gameUrls: gameUrls,
     /* A game's own files as the app writes them (relative), for tests and tools. */
-    paths: function (id) { return PACKS[id] ? PACKS[id]() : []; },
+    paths: function (id) { return pack(id); },
 
     /* 'ready' when the game and the app are saved, else 'none'. */
     status: function (id) {

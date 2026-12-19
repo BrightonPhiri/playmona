@@ -290,6 +290,8 @@ test('sayWhat registered: solo and turns, on the leaderboards, listed in every p
     const s = read(f);
     let at = -1;
     ['js/spellTiles.js', 'js/games/geoSpin.js', 'js/data/sayings.js', 'js/saywhat/rules.js', 'js/games/sayWhat.js'].forEach((js) => {
+      // play.html fetches the game's data when it opens (js/lazy.js, tools/test/lazy.test.js).
+      if (f === 'play.html' && js.indexOf('js/data/') === 0) return;
       const i = s.indexOf(js);
       assert(i !== -1, f + ' loads ' + js);
       assert(i > at, f + ': ' + js + ' in order');

@@ -42,6 +42,24 @@ window.FF = window.FF || {};
 
 Use `FF.data` exactly — other files depend on these exact property names.
 
+### Big data that only one game needs: load it when the game opens
+
+`play.html` does not load every data file up front: players on mobile data pay for each byte
+of the first visit. A data file that only one game (or one family of games) reads is listed in
+`js/lazy.js` instead of getting a `<script>` tag on `play.html`:
+
+1. Add the file to `FILES` with the `FF` path it fills in (for example `'data.sayings'`), and to
+   `GAMES` under the game's id, in the order the files must run.
+2. Remove its `<script>` tag from `play.html`. `admin.html`, `tools/test-seed.html` and
+   `tools/load-check.js` keep loading it up front.
+3. Read the data inside functions, never at load time, and do not cache a result built before
+   the data arrived (see `rowById` in js/saywhat/rules.js).
+
+`FF.GameFlow.launch` fetches a game's files before it opens (rooms fetch them as soon as the game
+is picked), offline downloads (js/offline.js) save them with the game, and
+`tools/test/lazy.test.js` checks the lists. The server's referees (api/crew) read the files from
+disk and need nothing. Small files and data shared by many games stay on `play.html`.
+
 ---
 
 ## PART B — GAME FILES (`js/games/*.js`)

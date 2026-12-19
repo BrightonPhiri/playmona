@@ -9,7 +9,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
 function load() {
-  return loadFF(['js/core.js', 'js/storage.js', 'js/data/assetManifest.js', 'js/assets.js', 'js/offline.js']);
+  return loadFF(['js/core.js', 'js/lazy.js', 'js/storage.js', 'js/data/assetManifest.js', 'js/assets.js', 'js/offline.js']);
 }
 
 test('offline: five games can be downloaded', function () {
@@ -37,6 +37,7 @@ test('offline: every file a game downloads exists', function () {
   assert(FF.Offline.paths('hiddenObject').length >= 10, 'Hidden Object saves its scenes');
   assert(FF.Offline.paths('letterRush').indexOf('js/data/lexicon.js') !== -1, 'Letter Rush saves the word bank');
   assert(FF.Offline.paths('familyQuiz').indexOf('js/data/quizbank.js') !== -1, 'Quiz Mix saves the question bank');
+  assert(FF.Offline.paths('familyQuiz').indexOf('js/data/quiz.js') !== -1, 'Quiz Mix saves its built-in questions (loaded when it opens)');
 });
 
 test('offline: the saved list belongs to the device, not the account', function () {

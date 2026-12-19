@@ -793,6 +793,7 @@ window.FF = window.FF || {};
         self.showLobby(main);
         return Promise.resolve();
       }
+      if (FF.Lazy) FF.Lazy.forGame(gameId);   // fetch the game's data while everyone gets ready
       var n = FF.Room.presentPlayers().length;
       var settings = def.room && def.room.sanitize
         ? def.room.sanitize(Object.assign({ difficulty: lm.difficulty || 'normal' }, def.room.defaults || {}), n)
@@ -1124,6 +1125,7 @@ window.FF = window.FF || {};
               if (FF.Access && !FF.Access.canPlay(id)) { FF.Access.explain(id); return; }
               chosen = id;
               self._lastGame = id;
+              if (FF.Lazy) FF.Lazy.forGame(id);   // its data, while the host sets it up
               FF.Audio.play('select');
               onPick();
             }
@@ -1333,7 +1335,12 @@ window.FF = window.FF || {};
         FF.Audio.play('roundStart');
         // A game with secrets is started by the server (def.room.start), not this phone.
         var gr = gameRoom(pick.gameId);
-        var starting = gr && gr.start ? gr.start(s, pick) : FF.Room.startGame(pick.gameId, pick.settings || {});
+        // A server-started game may deal from its data on this phone (WordShift picks its puzzles).
+        var dataIn = (gr && gr.start && FF.Lazy) ? FF.Lazy.forGame(pick.gameId) : Promise.resolve(true);
+        var starting = dataIn.then(function (ok) {
+          if (!ok) throw new Error(FF.t('lazyFailed', 'This game did not load. Check your connection and try again.'));
+          return gr && gr.start ? gr.start(s, pick) : FF.Room.startGame(pick.gameId, pick.settings || {});
+        });
         starting.then(function () {
           if (FF.Access) FF.Access.usePlay(pick.gameId);   // the host's free play, for limited games
         }).catch(function (err) {
@@ -1372,6 +1379,8 @@ window.FF = window.FF || {};
         var roomName = FF.Room.displayName();
         var pick = (s.meta && s.meta.pick && s.meta.pick.id) ? s.meta.pick : null;
         var pickDef = pick ? FF.Games.get(pick.gameId) : null;
+        // Fetch the picked game's data now (js/lazy.js), so it starts on time for everyone.
+        if (pickDef && FF.Lazy) FF.Lazy.forGame(pick.gameId);
         var isSaved = FF.Room.saved.has(s.code);
         if (isSaved) FF.Room.saved.touch(s.code, { name: (s.meta && s.meta.name) || '', mode: s.meta && s.meta.mode });
         noticeArrivals(s, players);
