@@ -269,9 +269,28 @@ window.FF = window.FF || {};
 
   function startSync(s) {
     if (FF.Sync && s && s.mode === 'firebase' && !s.needsProfile) {
-      fb().then(function (firebase) { FF.Sync.start(s.uid, firebase); }).catch(function () {});
+      fb().then(function (firebase) { FF.Sync.start(s.uid, firebase); watchProfile(firebase, s.uid); }).catch(function () {});
     }
   }
+
+  /* The signed-in profile, live: a new name or picture set on another device
+     shows here too, without signing in again. */
+  var profileWatch = null;
+  function watchProfile(firebase, uid) {
+    if (profileWatch && profileWatch.uid === uid) return;
+    unwatchProfile();
+    var r = profileRef(firebase, uid);
+    var fn = function (snap) {
+      var p = snap.val();
+      if (!p || !p.username || !session || session.uid !== uid || session.mode !== 'firebase' || session.needsProfile) return;
+      if (p.displayName === session.displayName && p.avatar === session.avatar && p.username === session.username) return;
+      apply(Object.assign({}, session, { displayName: p.displayName, avatar: p.avatar, username: p.username }));
+    };
+    r.on('value', fn, function () {});
+    profileWatch = { uid: uid, off: function () { r.off('value', fn); } };
+  }
+  function unwatchProfile() { if (profileWatch) { profileWatch.off(); profileWatch = null; } }
+  function stopSync() { if (FF.Sync) FF.Sync.stop(); unwatchProfile(); }
 
   /* ---------------- Public API ---------------- */
   FF.Auth = {
@@ -361,7 +380,7 @@ window.FF = window.FF || {};
             firebase.auth().onAuthStateChanged(function (user) {
               if (!user || user.isAnonymous) {
                 // Signed out elsewhere, or the session expired.
-                if (session && session.mode === 'firebase') { apply(null); if (FF.Sync) FF.Sync.stop(); }
+                if (session && session.mode === 'firebase') { apply(null); stopSync(); }
                 done(null);
                 return;
               }
@@ -585,7 +604,7 @@ window.FF = window.FF || {};
     },
 
     signOut: function () {
-      if (FF.Sync) FF.Sync.stop();
+      stopSync();
       var wasFirebase = mode === 'firebase' && !(session && session.mode === 'guest');
       apply(null);
       if (!wasFirebase) return Promise.resolve();
@@ -615,7 +634,7 @@ window.FF = window.FF || {};
           if (s.username) cleanup.push(db.ref('usernames/' + s.username).remove());
           return Promise.all(cleanup);
         }).then(function () { return user.delete(); }).then(function () {
-          if (FF.Sync) FF.Sync.stop();
+          stopSync();
           FF.Storage.clear();
           apply(null);
         });

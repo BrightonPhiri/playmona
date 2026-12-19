@@ -2634,6 +2634,10 @@ window.FF = window.FF || {};
         onConfirm: function () {
           ['teams', 'favorites', 'recents'].forEach(function (k) { FF.Storage.set(k, k === 'teams' ? { enabled: false, count: 2, teams: FF.Teams.build(2) } : []); });
           FF.Storage.set('stats', Object.assign(FF.Stats.defaultStats(), { resetAt: Date.now() }));
+          // Personal bests and leaderboard places go too (synced keys, so every device clears).
+          (FF.Sync ? FF.Sync.KEYS : []).forEach(function (k) {
+            if (/:best$|Best$/.test(k) || k === 'lbPlaces') FF.Storage.set(k, null);
+          });
           FF.Players.reset();
           FF.App.session = { games: 0, wins: {}, totalPoints: 0, players: {} };
           FF.UI.toast(t('resetDone', 'Stats and players reset'));

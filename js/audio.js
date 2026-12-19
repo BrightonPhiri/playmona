@@ -188,6 +188,18 @@ window.FF = window.FF || {};
       this._playMusic();
     },
 
+    /* The account's music choice changed on another device (js/sync.js): follow it. */
+    reloadAccount: function () {
+      this.musicVolume = FF.Storage.get('musicVolume', 1);
+      var on = FF.Storage.get('music', false);
+      if (on !== this.musicEnabled) {
+        this.musicEnabled = on;
+        if (!on) this._pauseMusic();
+        else if (this._musicOn) this._playMusic();
+        this._musicChanged();
+      }
+    },
+
     stopAppMusic: function () {
       this._musicOn = false;
       this._pauseMusic();
