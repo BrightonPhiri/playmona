@@ -48,8 +48,9 @@ window.FF = window.FF || {};
   /* Not dealt while its symbol shows its name, until it has a crop that hides it. */
   function playable(b) { return !b.named || !!b.crop; }
   function brand(id) {
-    if (!byId) { byId = {}; all().forEach(function (b) { byId[b.id] = b; }); }
-    return byId[id] || null;
+    // Built once the brands are in (the app loads them when the game opens).
+    if (!byId && all().length) { byId = {}; all().forEach(function (b) { byId[b.id] = b; }); }
+    return (byId && byId[id]) || null;
   }
 
   /* The symbol (never the name) or the full logo shown at the reveal. The extension comes from

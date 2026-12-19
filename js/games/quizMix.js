@@ -119,8 +119,9 @@ window.FF = window.FF || {};
         (data.trueFalse || []).forEach(function (q) { add(fromBuiltinTF(q)); });
       }
       ((FF.QuizBankData && FF.QuizBankData.items) || []).forEach(function (row) { add(fromBank(row)); });
-      all = out;
-      return all;
+      // Kept only once the built-in questions are in (js/lazy.js loads them when the game opens).
+      if (data) all = out;
+      return out;
     },
 
     counts: function () {

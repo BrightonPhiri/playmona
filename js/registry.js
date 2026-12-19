@@ -506,6 +506,26 @@ window.FF = window.FF || {};
       return { id: moved.id, overrides: o };
     },
 
+    /* True when the game's data is on the page. Otherwise fetches it, opens the game
+       when it arrives (only the newest launch, if a player tapped again), and says false. */
+    _lazyReady: function (id, overrides) {
+      // Any launch replaces one still waiting for its data.
+      const ticket = this._lazyTicket = (this._lazyTicket || 0) + 1;
+      if (!FF.Lazy || FF.Lazy.ready(id)) return true;
+      const flow = this;
+      const view = FF.Nav ? FF.Nav.current : null;   // a player who moves on meanwhile keeps their page
+      const slow = setTimeout(function () {
+        if (flow._lazyTicket === ticket && FF.UI && FF.UI.toast) FF.UI.toast(FF.t('lazyLoading', 'Getting the game ready…'), { duration: 1800 });
+      }, 400);
+      FF.Lazy.forGame(id).then(function (ok) {
+        clearTimeout(slow);
+        if (flow._lazyTicket !== ticket || (FF.Nav && FF.Nav.current !== view)) return;
+        if (ok) { flow.launch(id, overrides); return; }
+        if (FF.UI && FF.UI.toast) FF.UI.toast(FF.t('lazyFailed', 'This game did not load. Check your connection and try again.'), { type: 'error' });
+      });
+      return false;
+    },
+
     launch: function (id, overrides) {
       if (FF.Advance) FF.Advance.cancelAll();
       const to = FF.GameFlow._resolveLaunch(id, overrides);
@@ -520,6 +540,8 @@ window.FF = window.FF || {};
         FF.Access.explain(id);
         return;
       }
+      // A game's big data file (js/lazy.js) is fetched the first time it opens.
+      if (!this._lazyReady(id, overrides)) return;
       // Word games share the big word bank: start fetching it while the intro shows.
       if (def.category === 'words' && FF.Words) FF.Words.load();
       const config = this.buildConfig(def, overrides);

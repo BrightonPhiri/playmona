@@ -372,6 +372,8 @@ test('logoRush registered: solo, turns and everyone, on the leaderboards, listed
     const order = ['js/spellTiles.js', 'js/games/geoSpin.js', 'js/data/logos.js', 'js/data/logoFiles.js', 'js/logorush/rules.js', 'js/logorush/client.js', 'js/games/logoRush.js'];
     let at = -1;
     order.forEach((js) => {
+      // play.html fetches the game's data when it opens (js/lazy.js, tools/test/lazy.test.js).
+      if (f === 'play.html' && js.indexOf('js/data/') === 0) return;
       const i = s.indexOf(js);
       assert(i !== -1, f + ' loads ' + js);
       assert(i > at, f + ': ' + js + ' in order');

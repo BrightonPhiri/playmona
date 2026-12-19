@@ -596,6 +596,7 @@ window.FF = window.FF || {};
     // Play a new run, then share it.
     create: function (topicId) {
       var self = this;
+      if (!this._quizIn) { FF.QuizRun.whenReady(function () { self._quizIn = true; self.create(topicId); }); return; }
       var topic = FF.QuizRun.topic(topicId);
       var rec = { id: FF.Random.newSeed() + FF.Random.newSeed(), seed: FF.Random.newSeed(), topic: topic.id, role: 'sent', at: Date.now(), pv: 2 };
       FF.QuizRun.play({
@@ -624,6 +625,7 @@ window.FF = window.FF || {};
         FF.GameFlow.launch(c.game, { challenge: { id: c.id, seed: c.seed, opts: c.opts || null }, skipIntro: true });
         return;
       }
+      if (!this._quizIn) { FF.QuizRun.whenReady(function () { self._quizIn = true; self.accept(id); }); return; }
       FF.QuizRun.play({
         title: t('challengeFrom', '{name}’s challenge', { name: c.from.name }), icon: 'swords',
         questions: FF.QuizRun.build(c.seed, c.topic),

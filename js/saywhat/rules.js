@@ -104,8 +104,9 @@ window.FF = window.FF || {};
 
   var byIdCache = null;
   function rowById(id) {
-    if (!byIdCache) { byIdCache = {}; data().rows.forEach(function (r) { byIdCache[r.id] = r; }); }
-    return byIdCache[id] || null;
+    // Built once the sayings are in (the app loads them when the game opens).
+    if (!byIdCache && data().rows.length) { byIdCache = {}; data().rows.forEach(function (r) { byIdCache[r.id] = r; }); }
+    return (byIdCache && byIdCache[id]) || null;
   }
 
   /* The rows a game draws from. Kids is all easy, so on its own it plays at every level. */

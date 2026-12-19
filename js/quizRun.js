@@ -236,6 +236,15 @@ window.FF = window.FF || {};
     build: build,
     active: function () { return !!run; },
 
+    /* The questions and countries load on first use (js/lazy.js). Calls fn once they are in. */
+    whenReady: function (fn) {
+      if (!FF.Lazy) { fn(); return; }
+      FF.Lazy.load(FF.Lazy.QUIZ_RUN).then(function (ok) {
+        if (ok) fn();
+        else if (FF.UI && FF.UI.toast) FF.UI.toast(t('lazyFailed', 'This game did not load. Check your connection and try again.'), { type: 'error' });
+      });
+    },
+
     /* opts: { title, icon, questions, onDone(result), onQuit() } */
     play: function (opts) {
       if (run) return;

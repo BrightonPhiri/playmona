@@ -239,6 +239,8 @@ test('wordShift registered: solo, on the leaderboards, server-scored, listed in 
     const s = read(f);
     let at = -1;
     ['js/data/wordshiftPuzzles.js', 'js/wordshift/rules.js', 'js/wordshift/board.js', 'js/wordshift/api.js', 'js/games/wordShift.js'].forEach((js) => {
+      // play.html fetches the game's data when it opens (js/lazy.js, tools/test/lazy.test.js).
+      if (f === 'play.html' && js.indexOf('js/data/') === 0) return;
       const i = s.indexOf(js);
       assert(i !== -1, f + ' loads ' + js);
       assert(i > at, f + ': ' + js + ' in order');
