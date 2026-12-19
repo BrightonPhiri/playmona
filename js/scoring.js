@@ -186,14 +186,22 @@ window.FF = window.FF || {};
       return streak;
     },
 
-    /* XP for one finished game. Kept small so levels take real play: a great solo
-       game is at most 25 XP (5 + 20), so level 2 (100 XP) takes at least 4 games and
-       usually 5 to 8; level 5 about 25 to 40 games; level 10 well over 100.
-       The level curve below is unchanged, so nobody's level drops. */
-    XP: { play: 5, pointsPer: 5, pointsCap: 20, win: 10 },
-    // XP for my points in one game: one per 5 points, rounded up, up to 20.
-    pointsXp: function (points) {
-      return Math.min(this.XP.pointsCap, Math.ceil(Math.max(0, points || 0) / this.XP.pointsPer));
+    /* XP for one finished game: at most 10, solo or against others. 2 for finishing,
+       one per 5 points, and 2 for beating other players, with the points and the win
+       together capped at 8. So level 2 (100 XP) takes at least 10 games, level 5 (700)
+       about 70 and level 10 (2,700) about 270. Each level also needs 50 more than the
+       last, so levels get slower as a player goes on. The curve is unchanged, so
+       nobody's level drops. */
+    XP: { play: 2, pointsPer: 5, win: 2, resultCap: 8, max: 10 },
+    // XP for my points and a win in one game: one per 5 points (rounded up), +2 for a win, up to 8.
+    pointsXp: function (points, won) {
+      var n = Math.ceil(Math.max(0, points || 0) / this.XP.pointsPer) + (won ? this.XP.win : 0);
+      return Math.min(this.XP.resultCap, n);
+    },
+    // XP for a daily or friend challenge: 2, plus up to 8 for the share of right answers.
+    challengeXp: function (correct, total) {
+      var share = total > 0 ? Math.max(0, Math.min(1, (correct || 0) / total)) : 0;
+      return this.XP.play + Math.round((this.XP.max - this.XP.play) * share);
     },
 
     // Level from XP: each level needs 50 XP more than the one before.
@@ -278,14 +286,12 @@ window.FF = window.FF || {};
       const meId = data.meId || 'me';
       const me = ranked.filter(function (r) { return r && (r.isMe || r.id === meId); })[0];
       if (me) {
-        // One XP per 5 points, up to 20 (see XP above).
-        s.xp = (s.xp || 0) + this.pointsXp(me.points);
         const top = ranked[0];
         const tie = ranked.length > 1 && ranked[1].points === top.points;
-        if (ranked.length > 1 && top === me && top.points > 0 && !tie) {
-          s.myWins = (s.myWins || 0) + 1;
-          s.xp += this.XP.win;
-        }
+        const won = ranked.length > 1 && top === me && top.points > 0 && !tie;
+        if (won) s.myWins = (s.myWins || 0) + 1;
+        // Points and a win, up to 8 (see XP above).
+        s.xp = (s.xp || 0) + this.pointsXp(me.points, won);
       }
       this.save(s);
     }
