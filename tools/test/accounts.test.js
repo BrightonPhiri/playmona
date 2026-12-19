@@ -153,13 +153,13 @@ test('stats: levels need 100, then 150, then 200 XP', function () {
   assertEqual(FF.Stats.level(250).need, 200);
 });
 
-test('stats: a game played counts today, its category and 5 XP', function () {
+test('stats: a game played counts today, its category and 2 XP', function () {
   const FF = boot();
   FF.Storage.setScope('alice');
   FF.Stats.recordGamePlayed('quickTap', 'Quick Tap', 'reaction');
   FF.Stats.recordGamePlayed('guessFlag', 'Guess the Flag', 'world');
   const s = FF.Stats.get();
-  assertEqual(s.xp, 10);
+  assertEqual(s.xp, 4);
   assertEqual(s.byCategory, { reaction: 1, world: 1 });
   assertEqual(FF.Stats.lastDays(7)[6].count, 2);
   assertEqual(FF.Stats.dayStreak(), 1);

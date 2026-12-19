@@ -287,34 +287,49 @@ test('points: letter rush is unchanged', function () {
 
 /* ---------------- Task 9: XP ---------------- */
 
-test('points: xp is one per 5 points (up to 20), plus 10 for beating others', function () {
+test('points: xp is one per 5 points plus 2 for beating others, up to 8 (10 with finishing)', function () {
   const FF = loadFF(['js/core.js', 'js/storage.js', 'js/scoring.js']);
   function xpAfter(points, others) {
     FF.Stats.save(FF.Stats.defaultStats());
     FF.Stats.recordResult({ results: [{ id: 'me', points: points }].concat(others || []), meId: 'me' });
     return FF.Stats.get().xp;
   }
-  assertEqual(xpAfter(30), 6);
+  assertEqual(xpAfter(20), 4);
   assertEqual(xpAfter(7), 2, 'rounded up');
-  assertEqual(xpAfter(400), 20, 'at most 20');
+  assertEqual(xpAfter(400), 8, 'at most 8');
   assertEqual(xpAfter(0), 0);
-  assertEqual(xpAfter(30, [{ id: 'b', points: 10 }]), 6 + 10);
-  assertEqual(xpAfter(30, [{ id: 'b', points: 30 }]), 6, 'a tie is not a win');
+  assertEqual(xpAfter(20, [{ id: 'b', points: 10 }]), 4 + 2);
+  assertEqual(xpAfter(400, [{ id: 'b', points: 10 }]), 8, 'a win cannot pass the cap');
+  assertEqual(xpAfter(20, [{ id: 'b', points: 20 }]), 4, 'a tie is not a win');
 });
 
-test('points: levels take real play: level 2 needs at least 4 great games, level 5 over 20', function () {
+test('points: levels take real play: a game gives at most 10 XP, level 2 takes 10 great games, level 5 about 70', function () {
   const FF = loadFF(['js/core.js', 'js/storage.js', 'js/scoring.js']);
   FF.Stats.save(FF.Stats.defaultStats());
   // A great solo game: full points every round.
-  function greatGame() {
+  function greatGame(others) {
+    const before = FF.Stats.get().xp;
     FF.Stats.recordGamePlayed('familyQuiz', 'Quiz Mix', 'quiz');
-    FF.Stats.recordResult({ results: [{ id: 'me', points: 1000 }], meId: 'me' });
+    FF.Stats.recordResult({ results: [{ id: 'me', points: 1000 }].concat(others || []), meId: 'me' });
+    return FF.Stats.get().xp - before;
   }
+  assertEqual(greatGame(), 10, 'a great solo game');
+  assertEqual(greatGame([{ id: 'b', points: 5 }]), 10, 'a great win against others');
+  FF.Stats.save(FF.Stats.defaultStats());
   let games = 0;
   while (FF.Stats.level(FF.Stats.get().xp).level < 2) { greatGame(); games++; }
-  assert(games >= 4, 'level 2 after ' + games + ' great games');
+  assertEqual(games, 10, 'level 2 after ' + games + ' great games');
   while (FF.Stats.level(FF.Stats.get().xp).level < 5) { greatGame(); games++; }
-  assert(games >= 20, 'level 5 after ' + games + ' great games');
+  assertEqual(games, 70, 'level 5 after ' + games + ' great games');
+});
+
+test('points: a challenge gives 2 to 10 XP by the share of right answers', function () {
+  const FF = loadFF(['js/core.js', 'js/storage.js', 'js/scoring.js']);
+  assertEqual(FF.Stats.challengeXp(0, 10), 2);
+  assertEqual(FF.Stats.challengeXp(5, 10), 6);
+  assertEqual(FF.Stats.challengeXp(10, 10), 10);
+  assertEqual(FF.Stats.challengeXp(12, 10), 10, 'never more than 10');
+  assertEqual(FF.Stats.challengeXp(3, 0), 2);
 });
 
 /* ---------------- Task 10: Season 1 rules ---------------- */
