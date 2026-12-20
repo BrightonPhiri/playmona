@@ -303,3 +303,38 @@ test('blink & remember hooks: picks, a moved picture, the check and the reveal',
   const s = g.state();
   assertEqual([s.phase, s.right, s.points, s.revealed], ['done', 1, d.points, 3]);
 });
+
+test('blink & remember hooks: a room round stopped by the clock no longer reads as answering', function () {
+  const g = playHooked(true, 3);
+  // The same game as a room round: FF.Parallel hands back the round's start/stop.
+  let round = null;
+  g.FF.Parallel = {
+    active: function () { return true; },
+    run: function (api, o) { round = o.play(1, { live: null, roundText: 'Round 1 of 3', done: function () {} }); }
+  };
+  g.FF.Games.get('blinkRemember').start({
+    def: g.FF.Games.get('blinkRemember'), config: {}, ui: g.FF.ui, util: g.FF.util,
+    shell: { root: g.root, el: g.sb.document.createElement('div'), hideTimer: function () {}, setTitle: function () {}, updateScores: function () {}, setTimer: function () {} },
+    scoring: { add: function () {}, resetStreak: function () {}, results: function () { return { results: [], winnerId: null }; } },
+    audio: { play: function () {} }, end: function () {}
+  });
+  round.start();
+  g.tick(20000);   // a room plays the standard 6 boxes at 2 s
+  assertEqual([g.state().phase, g.state().online], ['answer', true]);
+  round.stop();
+  assertEqual(g.state().phase, 'over', 'time-up ends the answering');
+});
+
+test('blink & remember: the "?" badge is dark enough on every deck colour', function () {
+  const css = fs.readFileSync(path.join(ROOT, 'css/games.css'), 'utf8');
+  const rule = css.slice(css.indexOf('.bk-grid.is-answering .bk-box:not(.is-filled) .bk-box__lid::after'));
+  const color = rule.slice(rule.indexOf('color:'), rule.indexOf(';', rule.indexOf('color:')));
+  assert(/#0b1030/.test(color) && !/#000\)/.test(color), 'the glyph mixes towards the dark navy, not towards a light deck colour: ' + color);
+});
+
+test('blink & remember: doors close without overshooting the seam', function () {
+  const css = fs.readFileSync(path.join(ROOT, 'css/games.css'), 'utf8');
+  const door = css.slice(css.indexOf('.bk-box__door {'), css.indexOf('}', css.indexOf('.bk-box__door {')));
+  assert(door.indexOf('cubic-bezier(.3, 1.25') === -1, 'closing uses a curve that does not overshoot');
+  assert(/is-open \.bk-box__door[^{]*\{[^}]*cubic-bezier\(\.3, 1\.25/.test(css.replace(/\r/g, '')) || /\.bk-box\.is-open \.bk-box__door,[^{]*\{ transition-timing-function: cubic-bezier\(\.3, 1\.25/.test(css), 'opening keeps the small bounce');
+});

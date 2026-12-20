@@ -486,6 +486,8 @@ window.FF = window.FF || {};
 
     function cleanup() {
       ended = true;
+      // Stopped before the reveal (a room's clock ran out): the round is over, not still answering.
+      if (phase === 'wait' || phase === 'watch' || phase === 'answer') phase = 'over';
       timers.forEach(clearTimeout);
       timers = [];
       document.removeEventListener('keydown', onKey);

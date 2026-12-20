@@ -450,8 +450,10 @@
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 45%),
     var(--bk-lid);
-  transition: transform 300ms cubic-bezier(.3, 1.25, .5, 1);
+  transition: transform 260ms var(--ease);
 }
+/* Opening gets a small bounce; closing meets at the seam without crossing it. */
+.bk-box.is-open .bk-box__door, .bk-box.is-filled .bk-box__door, .bk-box.is-right .bk-box__door, .bk-box.is-wrong .bk-box__door { transition-timing-function: cubic-bezier(.3, 1.25, .5, 1); transition-duration: 300ms; }
 .bk-box__door--l { box-shadow: inset -1.5px 0 0 color-mix(in srgb, var(--bk-lid) 70%, #000); }
 .bk-box__door--r { box-shadow: inset 1.5px 0 0 color-mix(in srgb, var(--bk-lid) 55%, #fff); }
 /* A small handle on each door, either side of the seam. */
@@ -476,7 +478,7 @@
 .bk-grid.is-answering .bk-box:not(.is-filled) .bk-box__lid::after {
   content: "?"; position: absolute; left: 50%; top: 50%; width: 38%; height: 38%; translate: -50% -50%; border-radius: 50%;
   display: flex; align-items: center; justify-content: center; background: #fff;
-  color: color-mix(in srgb, var(--bk-lid) 80%, #000); font-family: var(--font-display); font-weight: 700; font-size: clamp(1.1rem, 5.5vw, 1.9rem);
+  color: color-mix(in srgb, var(--bk-lid) 45%, #0b1030); font-family: var(--font-display); font-weight: 700; font-size: clamp(1.1rem, 5.5vw, 1.9rem);
   box-shadow: 0 2px 8px rgba(11, 16, 48, 0.25);
 }
 .bk-grid.is-answering .bk-box:hover, .bk-grid.is-answering .bk-box:focus-visible { transform: translateY(-2px); }
