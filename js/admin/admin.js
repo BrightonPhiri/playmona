@@ -28,7 +28,8 @@ window.FF = window.FF || {};
     ] },
     { id: 'content', label: 'Content', icon: 'game-controller', pages: [
       { id: 'games', label: 'Games', icon: 'game-controller', desc: 'On or off, guests, Plus and badges' },
-      { id: 'daily', label: 'Daily & leaderboards', icon: 'trophy', desc: 'The game of the day and the boards' }
+      { id: 'daily', label: 'Daily & leaderboards', icon: 'trophy', desc: 'The game of the day and the boards' },
+      { id: 'music', label: 'Music', icon: 'music', desc: 'Songs players can play, in order' }
     ] },
     { id: 'money', label: 'Money', icon: 'coins', pages: [
       { id: 'finance', label: 'Overview', icon: 'coins', desc: 'Takings, balance and best sellers' },

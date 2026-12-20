@@ -409,6 +409,7 @@ input[type="range"] { width: min(260px, 100%); accent-color: var(--accent); min-
 .music-song.is-playing .music-song__mark .music-eq { display: inline-flex; }
 .music-song.is-playing .music-song__mark .music-eq > span { background: currentColor; }
 .music-song__title { flex: 1; min-width: 0; font-weight: 700; }
+.music-song__kind { display: block; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
 .music-song__tag { font-size: var(--fs-xs); font-weight: 700; color: var(--accent); }
 .music-song:not(.is-playing) .music-song__tag { display: none; }
 .ff-dialog__body > .music-songs__more { margin-top: var(--sp-2); font-size: var(--fs-sm); }

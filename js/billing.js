@@ -69,6 +69,23 @@ window.FF = window.FF || {};
       });
     },
 
+    /* Sends a file, or a piece of one, as the request body (POST). Resolves with the JSON reply. */
+    upload: function (path, blob) {
+      return token().then(function (tok) {
+        return fetch('/api' + path, {
+          method: 'POST',
+          headers: { 'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/octet-stream' },
+          body: blob,
+          cache: 'no-store'
+        });
+      }).then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (data) {
+          if (!res.ok) throw failure(res, data);
+          return data;
+        });
+      });
+    },
+
     money: function (cents, currency) {
       var v = (Number(cents) || 0) / 100;
       var text = v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });

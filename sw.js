@@ -58,7 +58,7 @@ self.addEventListener('fetch', function (event) {
   // The API (payments, orders) always goes to the server.
   if (sameOrigin && url.indexOf(self.location.origin + '/api/') === 0) return;
   // Songs stream in pieces (range requests) that the cache cannot store: the browser fetches them itself.
-  if (req.headers.has('range') || (sameOrigin && url.indexOf(self.location.origin + '/assets/music/') === 0)) return;
+  if (req.headers.has('range') || (sameOrigin && (url.indexOf(self.location.origin + '/assets/music/') === 0 || url.indexOf(self.location.origin + '/uploads/music/') === 0))) return;
 
   event.respondWith((sameOrigin ? fetchFresh(req) : fetch(req)).then(function (res) {
     // The server (or Cloudflare in front of it) has a problem: use the saved copy,

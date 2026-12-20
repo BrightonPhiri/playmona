@@ -165,11 +165,14 @@ window.FF = window.FF || {};
        It drops lower during a game, stops while a voice chat is on (so
        players hear each other), and pauses while the tab is hidden. Music is off
        until the player turns it on (the music button in the top bar).
-       To add a song, put the file in assets/music/ and add it to SONGS; songs
-       play in order and the list repeats. */
+       Songs play in order and the list repeats. Admins add, rename, reorder and
+       remove songs in the admin portal (Content > Music); loadSongs() reads that
+       list from the server. SONGS here is what plays until it arrives, offline,
+       and before any admin change (the same as Music::BUILT_IN in api/lib/Music.php). */
     SONGS: [
-      { src: 'assets/music/One_World_One_Game.mp3', title: 'One World, One Game' }
+      { src: 'assets/music/One_World_One_Game.mp3', title: 'One World, One Game', kind: 'song' }
     ],
+    songsVersion: 0,    // goes up when the list changes, so the Music panel redraws
     get PLAYLIST() { return this.SONGS.map(function (s) { return s.src; }); },
     DUCK_SHARE: 0.4,    // during a game, this share of the music volume
     _music: null,       // { el, gain, target }
@@ -185,7 +188,51 @@ window.FF = window.FF || {};
       this._musicChanged();   // the top bar was drawn before this
       this._musicOn = true;
       this._watchMusic();
-      this._playMusic();
+      // Wait (a little) for the admin's song list, so a song taken off it does not start first.
+      var self = this;
+      var wait = new Promise(function (done) { setTimeout(done, 3000); });
+      Promise.race([this.loadSongs(), wait]).then(function () { self._playMusic(); });
+    },
+
+    /* The song list admins keep in the admin portal (GET /api/music). Read once per visit;
+       without the server (offline, file://, local testing) SONGS stays as it is. */
+    loadSongs: function () {
+      if (this._songsLoad) return this._songsLoad;
+      var self = this;
+      var online = typeof fetch !== 'undefined' && typeof location !== 'undefined' && /^https?:$/.test(location.protocol);
+      if (!online) return (this._songsLoad = Promise.resolve(this.SONGS));
+      this._songsLoad = fetch('/api/music', { cache: 'no-store' }).then(function (res) {
+        return res.ok ? res.json() : null;
+      }).then(function (data) {
+        if (data && Array.isArray(data.tracks)) self._setSongs(data.tracks);
+        return self.SONGS;
+      }).catch(function () { return self.SONGS; });
+      return this._songsLoad;
+    },
+
+    _setSongs: function (tracks) {
+      var list = tracks.filter(function (t) {
+        return t && typeof t.title === 'string' && typeof t.src === 'string' && /^(assets\/music\/|\/uploads\/music\/)[\w.-]+$/.test(t.src);
+      }).map(function (t) { return { src: t.src, title: t.title, kind: t.kind === 'beat' ? 'beat' : 'song' }; });
+      this.SONGS = list;
+      this.songsVersion++;
+      var m = this._music;
+      if (m) {
+        m.el.loop = list.length === 1;
+        // The song loaded now was taken off the list: go to the first one instead.
+        if (this.PLAYLIST.indexOf(m.el.getAttribute('src')) === -1) {
+          var wasPlaying = !m.el.paused;
+          m.el.pause();
+          try { sessionStorage.removeItem('playmona:music'); } catch (e) {}
+          if (list.length) {
+            m.el.src = list[0].src;
+            if (wasPlaying) this._playMusic();
+          } else {
+            m.el.removeAttribute('src');
+          }
+        }
+      }
+      this._musicChanged();
     },
 
     /* The account's music choice changed on another device (js/sync.js): follow it. */
