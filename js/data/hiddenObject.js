@@ -28,7 +28,7 @@ FF.data.hiddenObject = {
         { n: "candles", b: [0.29, 0.29, 0.055, 0.075] },
         { n: "suitcases", b: [0.745, 0.11, 0.175, 0.13] },
         { n: "blue bottle", b: [0.93, 0.695, 0.05, 0.09] },
-        { n: "rocking horse", b: [0.01, 0.62, 0.3, 0.32] }
+        { n: "rocking horse", b: [0.11, 0.62, 0.2, 0.32] }
       ]
     },
     {
