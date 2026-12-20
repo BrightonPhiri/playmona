@@ -664,23 +664,35 @@ window.FF = window.FF || {};
 
       var songsHead = ui.el('h3', { class: 'music-songs__head' }, t('musicSongs', 'Songs'));
       var list = ui.el('ul', { class: 'music-songs' });
-      var rows = A.SONGS.map(function (song) {
-        var li = ui.el('li');
-        var b = ui.el('button', { type: 'button', class: 'music-song', onclick: function () { A.playSong(song.src); } });
-        var mark = ui.span('music-song__mark');
-        mark.appendChild(icon('play'));
-        mark.appendChild(ui.el('span', { class: 'music-eq', 'aria-hidden': 'true' }, [ui.span(''), ui.span(''), ui.span('')]));
-        b.appendChild(mark);
-        b.appendChild(ui.span('music-song__title', song.title));
-        var tag = ui.span('music-song__tag', t('musicPlaying', 'Playing'));
-        b.appendChild(tag);
-        li.appendChild(b);
-        list.appendChild(li);
-        return { song: song, btn: b };
-      });
       var more = ui.el('p', { class: 'music-songs__more' }, t('musicMoreSoon', 'More songs are coming soon.'));
+      var rows = [], drawn = -1;
+      // Drawn again when the admin's song list arrives (FF.Audio.loadSongs).
+      function drawSongs() {
+        drawn = A.songsVersion;
+        ui.clear(list);
+        rows = A.SONGS.map(function (song) {
+          var li = ui.el('li');
+          var b = ui.el('button', { type: 'button', class: 'music-song', onclick: function () { A.playSong(song.src); } });
+          var mark = ui.span('music-song__mark');
+          mark.appendChild(icon('play'));
+          mark.appendChild(ui.el('span', { class: 'music-eq', 'aria-hidden': 'true' }, [ui.span(''), ui.span(''), ui.span('')]));
+          b.appendChild(mark);
+          var name = ui.span('music-song__title', song.title);
+          if (song.kind === 'beat') name.appendChild(ui.span('music-song__kind', t('musicBeat', 'Beat')));
+          b.appendChild(name);
+          var tag = ui.span('music-song__tag', t('musicPlaying', 'Playing'));
+          b.appendChild(tag);
+          li.appendChild(b);
+          list.appendChild(li);
+          return { song: song, btn: b };
+        });
+        more.hidden = A.SONGS.length >= 5;
+        songsHead.hidden = !A.SONGS.length;
+      }
+      A.loadSongs();
 
       function refresh() {
+        if (drawn !== A.songsVersion) drawSongs();
         var on = A.musicEnabled;
         var playing = on && A.musicPlaying();
         var current = A.currentSong();

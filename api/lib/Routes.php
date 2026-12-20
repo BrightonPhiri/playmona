@@ -75,6 +75,10 @@ class App
     {
         return $this->make('photos', fn () => new Photos((string) ($this->config->get('uploads.avatars_dir') ?: Photos::defaultDir())));
     }
+    public function music(): Music
+    {
+        return $this->make('music', fn () => new Music((string) ($this->config->get('uploads.music_dir') ?: Music::defaultDir())));
+    }
 
     /** Watch live: the public list and viewer limits. The list is cached in a temp folder. */
     public function live(): Live
@@ -228,6 +232,11 @@ class Routes
         if ($m === 'POST' && $p === '/avatar/remove') return $this->removeAvatar($req);
         if ($m === 'POST' && $p === '/admin/avatar/remove') return $this->adminRemoveAvatar($req);
         if ($m === 'GET' && $p === '/admin/visitors') return $this->adminVisitors($req);
+        if ($m === 'GET' && $p === '/music') return Response::json(['tracks' => $this->app->music()->publicTracks()]);
+        if ($m === 'GET' && $p === '/admin/music') { $this->admin($req); return $this->musicList($this->app->music()->tracks()); }
+        if ($m === 'POST' && $p === '/admin/music/piece') return $this->adminMusicPiece($req);
+        if ($m === 'POST' && $p === '/admin/music/add') return $this->adminMusicAdd($req);
+        if ($m === 'POST' && $p === '/admin/music/save') return $this->adminMusicSave($req);
         if ($m === 'GET' && $p === '/live') return Response::json($this->app->live()->list(nowMs()));
         if ($m === 'GET' && preg_match('#^/live/([A-Za-z0-9]{1,16})$#', $p, $mm)) {
             return Response::json($this->app->live()->room($mm[1], nowMs(), ($req->query['open'] ?? '') === '1'));
@@ -539,6 +548,38 @@ class Routes
             $req->header('cf-ipcountry')
         );
         return Response::json(['ok' => true]);
+    }
+
+    /* ---------- Music (admin portal: Content > Music) ---------- */
+
+    private function musicList(array $tracks): Response
+    {
+        return Response::json(['tracks' => $tracks, 'maxBytes' => Music::MAX_BYTES, 'pieceBytes' => Music::PIECE_BYTES, 'maxTracks' => Music::MAX_TRACKS]);
+    }
+
+    /** One piece of a song: ?upload=<id>&offset=<bytes so far>, the body is the bytes. */
+    private function adminMusicPiece(Request $req): Response
+    {
+        $this->admin($req);
+        $offset = (string) ($req->query['offset'] ?? '');
+        if (!preg_match('/^\d{1,9}$/', $offset)) throw new HttpError(400, 'That upload is not valid. Try again.', 'bad-offset');
+        $have = $this->app->music()->receive((string) ($req->query['upload'] ?? ''), (int) $offset, $req->rawBody);
+        return Response::json(['received' => $have]);
+    }
+
+    private function adminMusicAdd(Request $req): Response
+    {
+        $this->admin($req);
+        $body = $req->json();
+        return $this->musicList($this->app->music()->add((string) ($body['upload'] ?? ''), (string) ($body['title'] ?? ''), (string) ($body['kind'] ?? '')));
+    }
+
+    private function adminMusicSave(Request $req): Response
+    {
+        $this->admin($req);
+        $tracks = $req->json()['tracks'] ?? null;
+        if (!is_array($tracks)) throw new HttpError(400, 'Send the list of songs.', 'bad-list');
+        return $this->musicList($this->app->music()->save($tracks));
     }
 
     private function adminVisitors(Request $req): Response
