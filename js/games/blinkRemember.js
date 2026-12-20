@@ -263,7 +263,11 @@ window.FF = window.FF || {};
       b.appendChild(FF.ui.span('bk-box__num', String(i + 1)));
       var face = FF.ui.span('bk-box__face');
       b.appendChild(face);
-      b.appendChild(FF.ui.span('bk-box__lid'));
+      // The cover: two doors that slide apart to show the picture.
+      var lid = FF.ui.span('bk-box__lid');
+      lid.appendChild(FF.ui.span('bk-box__door bk-box__door--l'));
+      lid.appendChild(FF.ui.span('bk-box__door bk-box__door--r'));
+      b.appendChild(lid);
       var ring = FF.ui.span('bk-box__ring');
       b.appendChild(ring);
       b.addEventListener('click', function () { openPicker(i); });

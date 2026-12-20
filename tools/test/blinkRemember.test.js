@@ -162,3 +162,78 @@ test('blinkRemember: a first run reports its personal best, unless it scored not
     'a first run that scored marks a new best; one that scored nothing does not');
   assert(sets.indexOf('if (had) bestsNow') === -1, 'a first-ever best is no longer skipped');
 });
+
+/* ---------- The boxes, through the stub DOM (a fake clock drives the flashes) ---------- */
+
+const HOOK_GAME = ['js/core.js', 'js/storage.js', 'js/i18n.js', 'js/icons.js', 'js/ui-kit.js', 'js/gameUI.js', 'js/registry.js',
+  'js/data/memoryDecks.js', 'js/games/blinkRemember.js'];
+
+function allEls(node, pred, out) {
+  out = out || [];
+  if (!node) return out;
+  if (pred(node)) out.push(node);
+  (node.children || []).forEach(function (c) { allEls(c, pred, out); });
+  return out;
+}
+function hasClass(n, c) { return typeof n.className === 'string' && n.className.split(/\s+/).indexOf(c) !== -1; }
+
+/* One solo game of `boxes` boxes at 1 s each, no answer clock. */
+function playHooked(studioOn, boxes) {
+  if (studioOn === undefined) studioOn = true;
+  const FF = loadFF(HOOK_GAME);
+  const sb = FF.__sandbox;
+  // A fake clock: the game's timers run only when the test moves time on.
+  let now = 0, seq = 0;
+  let queue = [];
+  sb.setTimeout = function (fn, ms) { const id = ++seq; queue.push({ id: id, at: now + (ms || 0), fn: fn }); return id; };
+  sb.clearTimeout = function (id) { queue = queue.filter(function (q) { return q.id !== id; }); };
+  function tick(ms) {
+    const until = now + ms;
+    for (;;) {
+      queue.sort(function (a, b) { return a.at - b.at || a.id - b.id; });
+      const next = queue[0];
+      if (!next || next.at > until) break;
+      queue.shift();
+      now = next.at;
+      next.fn();
+    }
+    now = until;
+  }
+  if (studioOn) sb.__pmStudio = { events: [] };
+  FF.Storage.set('blinkRemember:setup', { boxes: boxes || 3, seconds: 1, deck: 'surprise', timer: 0 });
+  const def = FF.Games.get('blinkRemember');
+  const root = sb.document.createElement('div');
+  sb.document.body.appendChild(root);
+  const api = {
+    def: def,
+    config: { replay: true, scorers: [{ id: 'me', name: 'Me' }], players: [{ id: 'me', name: 'Me' }], mode: 'solo' },
+    ui: FF.ui, util: FF.util,
+    shell: {
+      root: root, el: sb.document.createElement('div'),
+      hideTimer: function () {}, setTitle: function () {}, updateScores: function () {}, setTimer: function () {}
+    },
+    scoring: { add: function () {}, resetStreak: function () {}, results: function () { return { results: [], winnerId: null }; } },
+    audio: { play: function () {} },
+    end: function () {}
+  };
+  FF.Random.seed('bk-hooks');
+  try { def.start(api); } finally { FF.Random.unseed(); }
+  const boxEls = function () { return allEls(root, (n) => hasClass(n, 'bk-box')); };
+  return {
+    FF, sb, root, tick, boxEls,
+    state: function () { return FF.Automation.state(); },
+    types: () => sb.__pmStudio.events.map((e) => e.type),
+    events: (type) => sb.__pmStudio.events.filter((e) => e.type === type)
+  };
+}
+
+test('blink & remember: every box is shut by two sliding doors', function () {
+  const g = playHooked(false, 6);
+  const boxes = g.boxEls();
+  assertEqual(boxes.length, 6);
+  boxes.forEach(function (b) {
+    const lid = allEls(b, (n) => hasClass(n, 'bk-box__lid'))[0];
+    assert(lid, 'a lid');
+    assertEqual(allEls(lid, (n) => hasClass(n, 'bk-box__door')).map((d) => d.className), ['bk-box__door bk-box__door--l', 'bk-box__door bk-box__door--r']);
+  });
+});
