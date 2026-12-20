@@ -179,13 +179,16 @@ test('number rush: registers for solo, pass and play and rooms', function () {
   });
 });
 
-test('number rush: its own rules keep a run off the leaderboards', function () {
+test('number rush: its own rules still count, but cannot become a challenge', function () {
   const FF = loadFF(['js/core.js', 'js/storage.js', 'js/registry.js', 'js/leaderboards.js']);
   const def = { id: 'numberRush', category: 'numbers', players: [1, 8], modes: ['solo', 'turn'] };
   const base = { def: def, difficulty: 'normal', length: 'normal', timer: 20, clock: 0, scorers: [{ id: 'me', isMe: true }] };
   const std = FF.Leaderboards.unrankedReason(base);
   assert(std === null || std === 'account', 'standard rules count (' + std + ')');
-  assertEqual(FF.Leaderboards.unrankedReason(Object.assign({ customRules: true }, base)), 'settings');
+  const custom = Object.assign({ customRules: true }, base);
+  const why = FF.Leaderboards.unrankedReason(custom);
+  assert(why === null || why === 'account', 'any settings count for the boards (' + why + ')');
+  assertEqual(FF.Leaderboards.challengeable(custom), false, 'a challenge needs the standard rules');
 });
 
 test('number rush: players may only write their own live progress', function () {

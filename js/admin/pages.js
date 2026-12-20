@@ -174,7 +174,21 @@ window.FF = window.FF || {};
   function leaderboardCard(site) {
     var LB = FF.Leaderboards;
     var cfg = Object.assign({ celebrateTop: 20, pinned: [] }, site.leaderboard || {});
-    var c = card('Leaderboards', 'Players in the top N of a board get confetti and a link to their place. Only solo games on the standard settings count. Switch games off the leaderboards on the Games page.');
+    var c = card('Leaderboards', 'Players in the top N of a board get confetti and a link to their place. Every solo game counts, on any settings. Switch games off the leaderboards on the Games page.');
+
+    // Placeholder scores (js/lbFill.js): saved the moment the switch moves.
+    c.appendChild(FF.UI.switchRow({
+      label: 'Placeholder scores',
+      description: 'Made-up players fill each board (20 to 100 a game, always under 70% of a top score) so new players never see an empty board. Each real player pushes one out. Switch off to remove them from every board at once.',
+      checked: cfg.placeholders !== false,
+      onChange: function (on) {
+        D().setPlaceholders(on).then(function () {
+          cfg.placeholders = on;
+          site.leaderboard = Object.assign({}, site.leaderboard || {}, { placeholders: on });
+          saved();
+        }, function () { saved(false); });
+      }
+    }));
     var id = FF.UI.uid('f');
     var top = el('input', { id: id, type: 'number', class: 'input', min: 3, max: 100, step: 1, value: String(cfg.celebrateTop) });
     c.appendChild(el('div', { class: 'field' }, [el('label', { class: 'field__label', for: id }, 'Celebrate the top'), top,
@@ -194,7 +208,7 @@ window.FF = window.FF || {};
     var acts = el('div', { class: 'admin-actions' });
     acts.appendChild(FF.UI.button('Save leaderboards', { class: 'btn-primary', icon: 'check', onClick: function () {
       var list = pins.map(function (p) { return p.value; }).filter(function (v, j, all) { return v && all.indexOf(v) === j; });
-      D().saveLeaderboard(top.value, list).then(function (out) {
+      D().saveLeaderboard(top.value, list, cfg.placeholders).then(function (out) {
         site.leaderboard = out;
         top.value = String(out.celebrateTop);
         saved();

@@ -1,5 +1,15 @@
 # Hidden Object: Codex prompt pack
 
+> **Changed 2026-12-20: the game now ships the EMPTY pictures.** The hidden
+> versions put odd things in each scene (a kettle in the greenhouse, a
+> toothbrush in the fairy forest). Brighton's rule: a scene only asks for things
+> that belong in it. Each scene's list is now 12 things already in the empty
+> picture, each the only one of its kind there, boxed by eye
+> (`js/data/hiddenObject.js`, `tools/art/hiddenObject.json` reads `{id}-empty.png`).
+> For a new scene, ask Codex for one busy picture full of things that fit it,
+> with at least 12 that appear only once, and skip the "hide 12 objects" step
+> below.
+
 Pictures for **Hidden Object**. Each scene is a pair: the **empty** picture (a
 busy scene) and the **hidden** picture (the same picture with 12 objects tucked
 into it). Players only ever see the hidden picture, with a list of objects to

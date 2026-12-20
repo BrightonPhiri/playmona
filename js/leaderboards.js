@@ -6,14 +6,18 @@
      party and creative games (people judge those). A game opts in
      or out with  leaderboard: true / false  in registerGame, and the
      admin portal can switch one out (config/games/<id>/ranked).
-   - Which results count: solo, on the standard settings (normal
-     difficulty and length, the usual timer, no game clock), by the
-     signed-in account. Rooms and Game Night do not count.
+   - Which results count: any solo game by the signed-in account, on
+     any settings. Rooms and Game Night do not count. (Challenges still
+     need the standard settings, so both players play the same game.)
    - Boards: the daily challenge (daily/<date>) and, per game, this
-     week and all time (leaderboards/<game>/s1/week/<week>, /s1/all).
-     Each keeps a player's best score. Season 1 (s1) began with the
-     smaller points (no award above 10); every row it writes carries
-     v: 2, and the old week/all boards are read-only.
+     week, this month and all time (leaderboards/<game>/s1/week/<week>,
+     /s1/month/<YYYY-MM>, /s1/all). Each keeps a player's best score.
+     Season 1 (s1) began with the smaller points (no award above 10);
+     every row it writes carries v: 2, and the old boards are read-only.
+   - All games: lbTotals/s1/<period> adds up each player's bests in
+     every game for that period.
+   - Placeholder scores (js/lbFill.js) fill empty boards and make way
+     as real players join; the admin portal can switch them off.
    - After a counted result, a player in the top N (Site >
      Leaderboards in the admin portal, 20 by default) gets confetti
      and a link to their place on the Leaderboard page.
@@ -34,10 +38,14 @@ window.FF = window.FF || {};
 
   var EXCLUDED = ['party', 'creative'];
   var MAX_SCORE = 1000;          // a game's points (no single award is above 10)
+  var MAX_TOTAL = 100000;        // the All games board: bests added up
   var SEASON = 's1';
+  var PERIODS = ['week', 'month', 'all'];
   // The day the smaller points went live (UTC). From this day on, a daily
   // board row without v: 2 was scored the old way and is left off.
   var SEASON_START_DAY = '2026-11-27';
+  var ALL_GAMES = 'all';         // the game picker's "All games" choice
+  var TOTALS_SYNC_MS = 6 * 3600 * 1000;
 
   /* Daily boards from launch day on keep only rows scored the new way. */
   function seasonFiltered(path) {
@@ -57,6 +65,7 @@ window.FF = window.FF || {};
     'sortRush', 'letterRush'];
 
   function utcKey(d) { return (d || new Date()).toISOString().slice(0, 10); }
+  function monthKey(d) { return (d || new Date()).toISOString().slice(0, 7); }
 
   // ISO week (Monday start, UTC): "2026-W45". 29 Dec 2025 is in 2026-W01.
   function weekKey(d) {
@@ -68,6 +77,7 @@ window.FF = window.FF || {};
     var week = Math.ceil(((day - yearStart) / 86400000 + 1) / 7);
     return day.getUTCFullYear() + '-W' + (week < 10 ? '0' : '') + week;
   }
+  function periodKey(period, d) { return period === 'week' ? weekKey(d) : period === 'month' ? monthKey(d) : ''; }
 
   // Small string hash (FNV-1a), so a date always picks the same game.
   function hash(s) {
@@ -83,6 +93,7 @@ window.FF = window.FF || {};
   }
 
   function gameName(id) {
+    if (id === ALL_GAMES) return t('lbAllGames', 'All games');
     var g = FF.Games.get(id);
     return g ? (FF.t ? FF.t('game_' + id, g.name) : g.name) : id;
   }
@@ -93,12 +104,15 @@ window.FF = window.FF || {};
     });
   }
 
-  /* Ranked list: rows [{ key, name, avatar, score, meta }]. opts: { meta(row), highlight } */
+  /* Ranked list: rows [{ key, name, avatar, score, meta }].
+     opts: { meta(row), highlight, start (rank of the first row minus 1) } */
   function board(rows, myUid, opts) {
     opts = opts || {};
-    var list = FF.ui.el('ol', { class: 'lb' });
-    rows.forEach(function (r, i) {
-      var mine = r.key === myUid;
+    var start = opts.start || 0;
+    var list = FF.ui.el('ol', { class: 'lb', start: String(start + 1) });
+    rows.forEach(function (r, j) {
+      var i = start + j;
+      var mine = !!myUid && r.key === myUid;
       var li = FF.ui.el('li', { class: 'lb__row' + (mine ? ' is-me' : '') + (i < 3 ? ' lb__row--top' : '') + (mine && opts.highlight ? ' is-highlight' : '') });
       if (mine) li.id = 'lb-me';
       var rank = FF.ui.span('lb__rank');
@@ -106,7 +120,8 @@ window.FF = window.FF || {};
       else rank.textContent = String(i + 1);
       li.appendChild(rank);
       li.appendChild(FF.Players.avatarEl({ name: r.name, avatar: r.avatar }, 'lb__ava'));
-      var who = FF.ui.span('lb__name', r.name || t('player', 'Player'));
+      var who = FF.ui.span('lb__name');
+      who.appendChild(FF.ui.span('lb__name-text', r.name || t('player', 'Player')));
       if (mine) who.appendChild(FF.ui.span('lb__you', t('you', 'You')));
       li.appendChild(who);
       var meta = opts.meta ? opts.meta(r) : null;
@@ -117,23 +132,35 @@ window.FF = window.FF || {};
     return list;
   }
 
-  /* Season 1 starts: a line at the top of the Leaderboard tab until it is closed. */
-  function seasonNote() {
-    if (FF.Storage.get('seasonNoteSeen', false)) return null;
-    var n = FF.ui.div('social-note social-note--season');
-    n.appendChild(icon('sparkle'));
-    n.appendChild(FF.ui.span('social-note__text', t('seasonNote', 'New season! Points are smaller now, so every board starts fresh.')));
-    n.appendChild(FF.UI.button(t('gotIt', 'Got it'), { class: 'btn-sm', onClick: function () {
-      FF.Storage.set('seasonNoteSeen', true);
-      if (n.parentNode) n.parentNode.removeChild(n);
-    } }));
-    return n;
+  /* The top three on a bright card: 2, 1, 3 from the left. */
+  function podium(rows, myUid) {
+    var box = FF.ui.el('div', { class: 'lb-podium', role: 'list', 'aria-label': t('lbTopThree', 'Top three') });
+    var order = rows.length >= 3 ? [1, 0, 2] : rows.length === 2 ? [1, 0] : [0];
+    order.forEach(function (i) {
+      var r = rows[i];
+      if (!r) return;
+      var mine = !!myUid && r.key === myUid;
+      var step = FF.ui.el('div', { class: 'lb-podium__step lb-podium__step--' + (i + 1) + (mine ? ' is-me' : ''), role: 'listitem' });
+      if (mine) step.id = 'lb-me';
+      step.appendChild(FF.Players.avatarEl({ name: r.name, avatar: r.avatar }, 'lb-podium__face'));
+      var name = FF.ui.span('lb-podium__name', r.name || t('player', 'Player'));
+      step.appendChild(name);
+      if (mine) step.appendChild(FF.ui.span('lb__you', t('you', 'You')));
+      step.appendChild(FF.ui.span('lb-podium__pts', fmt(r.score)));
+      var block = FF.ui.div('lb-podium__block');
+      block.appendChild(FF.ui.el('span', { class: 'lb-podium__place', 'aria-label': t('place', 'Place {n}', { n: i + 1 }) }, String(i + 1)));
+      step.appendChild(block);
+      box.appendChild(step);
+    });
+    return box;
   }
 
   var LB = {
     MAX_SCORE: MAX_SCORE,
-    seasonNote: seasonNote,
+    MAX_TOTAL: MAX_TOTAL,
     SEASON: SEASON,
+    PERIODS: PERIODS,
+    ALL_GAMES: ALL_GAMES,
     SEASON_START_DAY: SEASON_START_DAY,
     seasonRows: seasonRows,
     BOARD_SIZE: BOARD_SIZE,
@@ -141,8 +168,11 @@ window.FF = window.FF || {};
     REPEAT_DAYS: REPEAT_DAYS,
     utcKey: utcKey,
     weekKey: weekKey,
+    monthKey: monthKey,
+    periodKey: periodKey,
     sortRows: sortRows,
     board: board,
+    podium: podium,
     gameName: gameName,
 
     /* ---------- Which games and results count ---------- */
@@ -168,21 +198,25 @@ window.FF = window.FF || {};
       return FF.Games.all().filter(function (g) { return self.active(g); });
     },
 
-    // The standard settings: what everyone on a board played with.
+    // The standard settings: what a challenge's two players both play with.
     standard: function () {
       var d = FF.Settings.defaults;
       return { difficulty: d.difficulty, length: d.length, timer: d.timer, clock: 0 };
     },
 
-    /* Why this result does not count, or null when it counts. */
+    // The run moved off the standard settings (the game page's or the game's own setup screen).
+    offStandard: function (config) {
+      if (!config) return true;
+      var s = this.standard();
+      if (config.difficulty !== s.difficulty || config.length !== s.length || Number(config.timer) !== s.timer || config.clock) return true;
+      return !!config.customRules;
+    },
+
+    /* Why this result does not count, or null when it counts. Any settings count. */
     unrankedReason: function (config) {
       if (!config || !config.def) return 'none';
       if (!this.active(config.def)) return 'game';
       if (config.room || config.tournament || config.variation === 'display') return 'mode';
-      var s = this.standard();
-      if (config.difficulty !== s.difficulty || config.length !== s.length || Number(config.timer) !== s.timer || config.clock) return 'settings';
-      // The game's own rules (Number Rush's setup screen) moved off the standard ones.
-      if (config.customRules) return 'settings';
       var scorers = config.scorers || [];
       if (scorers.length !== 1 || !(scorers[0].isMe || scorers[0].id === 'me')) return 'players';
       if (!FF.Cloud || !FF.Cloud.available()) return 'account';
@@ -190,11 +224,12 @@ window.FF = window.FF || {};
     },
     ranked: function (config) { return this.unrankedReason(config) === null; },
 
-    /* A run that can become a friend challenge: the same fair settings as the boards.
-       No account needed here; sending one checks the account separately. */
+    /* A run that can become a friend challenge: solo, on the standard settings, so the friend
+       plays exactly the same game. No account needed here; sending one checks the account. */
     challengeable: function (config) {
       var why = this.unrankedReason(config);
-      return why === null || why === 'account';
+      if (why !== null && why !== 'account') return false;
+      return !this.offStandard(config);
     },
 
     // One line for the game details screen, or null for games that never count.
@@ -203,7 +238,7 @@ window.FF = window.FF || {};
       var why = this.unrankedReason(config);
       if (!why) return t('lbCounts', 'This game counts for the leaderboard.');
       if (why === 'account') return t('lbNeedsAccount', 'Sign up free to get your scores on the leaderboard.');
-      return t('lbStandardOnly', 'Solo games on the standard settings count for the leaderboard.');
+      return t('lbSoloOnly', 'Solo games count for the leaderboard.');
     },
 
     /* ---------- Settings from the admin portal ---------- */
@@ -320,10 +355,23 @@ window.FF = window.FF || {};
 
     /* ---------- Per-game boards ---------- */
 
-    path: function (gameId, period, week) {
-      return 'leaderboards/' + gameId + '/' + SEASON + '/' + (period === 'all' ? 'all' : 'week/' + (week || weekKey()));
+    // key: the week ("2026-W48") or month ("2026-12"); today's by default.
+    path: function (gameId, period, key) {
+      var base = 'leaderboards/' + gameId + '/' + SEASON + '/';
+      if (period === 'all') return base + 'all';
+      if (period === 'month') return base + 'month/' + (key || monthKey());
+      return base + 'week/' + (key || weekKey());
     },
 
+    // The All games board for a period.
+    totalsPath: function (period, key) {
+      var base = 'lbTotals/' + SEASON + '/';
+      if (period === 'all') return base + 'all';
+      if (period === 'month') return base + 'month/' + (key || monthKey());
+      return base + 'week/' + (key || weekKey());
+    },
+
+    // The real rows of a board, best first.
     top: function (path, n) {
       n = n || BOARD_SIZE;
       // A daily board on or after launch day may still hold old-points rows: read extra, then drop them.
@@ -333,15 +381,87 @@ window.FF = window.FF || {};
       });
     },
 
-    // 1-based place of uid in the top n of a board, or 0.
+    /* What a board is: { kind: 'game' | 'totals' | 'daily', game, period, key } or null. */
+    describe: function (path) {
+      var m;
+      if ((m = /^leaderboards\/([^/]+)\/s1\/(week|month)\/([^/]+)$/.exec(path))) return { kind: 'game', game: m[1], period: m[2], key: m[3] };
+      if ((m = /^leaderboards\/([^/]+)\/s1\/all$/.exec(path))) return { kind: 'game', game: m[1], period: 'all', key: '' };
+      if ((m = /^lbTotals\/s1\/(week|month)\/([^/]+)$/.exec(path))) return { kind: 'totals', period: m[1], key: m[2] };
+      if (/^lbTotals\/s1\/all$/.test(path)) return { kind: 'totals', period: 'all', key: '' };
+      if ((m = /^daily\/(\d{4}-\d{2}-\d{2})$/.exec(path))) return { kind: 'daily', period: 'daily', key: m[1] };
+      return null;
+    },
+
+    /* The board players see: the real rows, with placeholders (js/lbFill.js) filling the rest.
+       Resolves the top n, best first. ctx.game names a daily board's game when it is known. */
+    rows: function (path, n, ctx) {
+      var self = this;
+      n = n || BOARD_SIZE;
+      ctx = ctx || {};
+      return this.top(path, n).then(function (real) {
+        var Fill = FF.LbFill;
+        var b = self.describe(path);
+        if (!Fill || !Fill.enabled() || !b) return real;
+        if (b.kind === 'game') return Fill.merge(real, Fill.game(b.game, b.period, b.key, real.length), n);
+        if (b.kind === 'totals') return Fill.merge(real, Fill.totals(self.games().map(function (g) { return g.id; }), b.period, b.key, real.length), n);
+        var withGame = ctx.game ? Promise.resolve(ctx.game)
+          : (real[0] && real[0].game) ? Promise.resolve(real[0].game)
+          : self.dailyGameOn(b.key);
+        return withGame.then(function (game) {
+          return game ? Fill.merge(real, Fill.game(game, 'daily', b.key, real.length), n) : real;
+        }, function () { return real; });
+      });
+    },
+
+    // 1-based place of uid in the top n of a board (placeholders included), or 0.
     rankIn: function (path, uid, n) {
-      return this.top(path, n).then(function (rows) {
+      return this.rows(path, n).then(function (rows) {
         for (var i = 0; i < rows.length; i++) if (rows[i].key === uid) return i + 1;
         return 0;
       });
     },
 
-    /* Saves a counted score on the game's week and all-time boards when it beats the player's best.
+    /* Adds `delta` to the player's All games total for a period. */
+    addTotal: function (period, key, delta) {
+      var who = me();
+      if (!who.uid || !(delta > 0)) return Promise.resolve();
+      var at = this.totalsPath(period, key) + '/' + who.uid;
+      return FF.Cloud.get(at).catch(function () { return null; }).then(function (cur) {
+        var was = cur && typeof cur.score === 'number' ? cur.score : 0;
+        return FF.Cloud.set(at, { name: who.name, avatar: who.avatar, score: Math.min(MAX_TOTAL, was + Math.round(delta)), t: Date.now(), v: 2 });
+      }).catch(function () {});
+    },
+
+    /* Brings the player's All games totals up to their bests (a best saved before the All games
+       board existed, or from another device). At most every few hours on a device. */
+    syncTotals: function (force) {
+      var self = this;
+      var who = me();
+      if (!who.uid || !FF.Cloud || !FF.Cloud.available()) return Promise.resolve();
+      var mark = FF.Storage.get('lbTotalsSync', null);
+      if (!force && mark && mark.uid === who.uid && Date.now() - mark.t < TOTALS_SYNC_MS) return Promise.resolve();
+      FF.Storage.set('lbTotalsSync', { uid: who.uid, t: Date.now() });
+      var ids = this.games().map(function (g) { return g.id; });
+      return Promise.all(PERIODS.map(function (period) {
+        var key = periodKey(period);
+        return Promise.all(ids.map(function (id) {
+          return FF.Cloud.get(self.path(id, period, key) + '/' + who.uid).then(function (r) {
+            return r && typeof r.score === 'number' ? r.score : 0;
+          }, function () { return 0; });
+        })).then(function (scores) {
+          var sum = Math.min(MAX_TOTAL, scores.reduce(function (a, b) { return a + b; }, 0));
+          if (!sum) return null;
+          var at = self.totalsPath(period, key) + '/' + who.uid;
+          return FF.Cloud.get(at).catch(function () { return null; }).then(function (cur) {
+            if (cur && typeof cur.score === 'number' && cur.score >= sum) return null;
+            return FF.Cloud.set(at, { name: who.name, avatar: who.avatar, score: sum, t: Date.now(), v: 2 });
+          });
+        }).catch(function () { return null; });
+      }));
+    },
+
+    /* Saves a counted score on the game's week, month and all-time boards when it beats the
+       player's best there, and adds the gain to the All games board.
        Resolves [{ period, rank, best }] for each board it improved. */
     submitGame: function (gameId, score) {
       var self = this;
@@ -349,13 +469,18 @@ window.FF = window.FF || {};
       score = Math.max(0, Math.min(MAX_SCORE, Math.round(Number(score) || 0)));
       if (!who.uid || !score) return Promise.resolve([]);
       var n = this.threshold();
-      var week = weekKey();
-      var jobs = ['week', 'all'].map(function (period) {
-        var at = self.path(gameId, period, week) + '/' + who.uid;
+      var now = new Date();
+      var jobs = PERIODS.map(function (period) {
+        var key = periodKey(period, now);
+        var board = self.path(gameId, period, key);
+        var at = board + '/' + who.uid;
         return FF.Cloud.get(at).catch(function () { return null; }).then(function (cur) {
-          if (cur && typeof cur.score === 'number' && cur.score >= score) return null;
+          var was = cur && typeof cur.score === 'number' ? cur.score : 0;
+          if (was >= score) return null;
           return FF.Cloud.set(at, { name: who.name, avatar: who.avatar, score: score, t: Date.now(), v: 2 }).then(function () {
-            return self.rankIn(self.path(gameId, period, week), who.uid, n).then(function (rank) {
+            return self.addTotal(period, key, score - was);
+          }).then(function () {
+            return self.rankIn(board, who.uid, n).then(function (rank) {
               return { period: period, rank: rank, best: score };
             });
           });
@@ -373,8 +498,9 @@ window.FF = window.FF || {};
       if (!mine) return Promise.resolve([]);
       var self = this;
       var id = cur.def.id;
+      var ORDER = { all: 0, month: 1, week: 2 };
       return this.submitGame(id, mine.points).then(function (places) {
-        var lines = places.filter(function (p) { return p.rank; }).sort(function (a, b) { return a.period === 'all' ? -1 : b.period === 'all' ? 1 : 0; });
+        var lines = places.filter(function (p) { return p.rank; }).sort(function (a, b) { return (ORDER[a.period] || 0) - (ORDER[b.period] || 0); });
         lines.forEach(function (p) { self.remember(id + ':' + p.period, { rank: p.rank, game: id, period: p.period }); });
         // The end screen shows these (FF.EndScreen); no pop-up after a game.
         return lines;
@@ -385,14 +511,15 @@ window.FF = window.FF || {};
 
     remember: function (boardKey, place) {
       var all = FF.Storage.get('lbPlaces', {}) || {};
-      all[boardKey] = Object.assign({ t: Date.now(), week: weekKey(), day: utcKey() }, place);
+      all[boardKey] = Object.assign({ t: Date.now(), week: weekKey(), month: monthKey(), day: utcKey() }, place);
       FF.Storage.set('lbPlaces', all);
     },
     places: function () {
       var all = FF.Storage.get('lbPlaces', {}) || {};
-      var week = weekKey(), day = utcKey();
+      var week = weekKey(), month = monthKey(), day = utcKey();
       return Object.keys(all).map(function (k) { return all[k]; }).filter(function (p) {
         if (p.period === 'week') return p.week === week;
+        if (p.period === 'month') return p.month === month;
         if (p.period === 'daily') return p.day === day;
         return true;
       }).sort(function (a, b) { return a.rank - b.rank; });
@@ -406,6 +533,7 @@ window.FF = window.FF || {};
       var game = gameName(gameId);
       if (p.period === 'daily') return t('lbTierDaily', 'You’re in the top {n} globally in today’s daily challenge ({game}).', { n: tier, game: game });
       if (p.period === 'all') return t('lbTierAll', 'You’re in the top {n} globally of all time for {game}.', { n: tier, game: game });
+      if (p.period === 'month') return t('lbTierMonth', 'You’re in the top {n} globally for {game} this month.', { n: tier, game: game });
       return t('lbTierWeek', 'You’re in the top {n} globally for {game} this week.', { n: tier, game: game });
     },
 
@@ -438,7 +566,7 @@ window.FF = window.FF || {};
         actions: [
           { label: t('lbNotNow', 'Not now') },
           { label: t('lbSeePosition', 'See my position'), primary: true, icon: 'trophy', onClick: function () {
-            var params = { tab: first.period === 'daily' ? 'daily' : 'games', game: opts.game, period: first.period === 'all' ? 'all' : 'week', highlight: true };
+            var params = { tab: first.period === 'daily' ? 'daily' : 'games', game: opts.game, period: first.period === 'daily' ? 'week' : first.period, highlight: true };
             if (FF.GameFlow && FF.GameFlow.current) FF.GameFlow.close('leaderboard', params);
             else FF.Nav.go('leaderboard', params);
           } }
@@ -451,17 +579,19 @@ window.FF = window.FF || {};
   /* =======================================================
      The Leaderboard page
      ======================================================= */
-  var state = { tab: 'daily', game: null, period: 'week', day: 'today' };
+  var state = { tab: 'daily', game: ALL_GAMES, period: 'week', day: 'today' };
 
-  function comingSoon(iconKey, title, text) {
-    var c = FF.ui.el('section', { class: 'social-card lb-soon' });
-    var ic = FF.ui.span('lb-soon__icon');
-    ic.appendChild(icon(iconKey));
-    c.appendChild(ic);
-    c.appendChild(FF.ui.el('h2', { class: 'lb-soon__title' }, title));
-    c.appendChild(FF.ui.el('p', { class: 'lb-soon__text' }, text));
-    c.appendChild(FF.ui.span('lb-soon__badge', t('comingSoon', 'Coming soon')));
-    return c;
+  function coverOf(id) {
+    var el = FF.ui.span('lbp-thumb');
+    if (!id || id === ALL_GAMES || !FF.Games.get(id)) {
+      el.classList.add('lbp-thumb--all');
+      el.appendChild(icon('trophy'));
+      return el;
+    }
+    var def = FF.Games.get(id);
+    if (FF.Assets && FF.Assets.artUrl) el.style.setProperty('--art', FF.Assets.artUrl('covers', id));
+    if (FF.Assets && FF.Assets.wash) el.style.setProperty('--wash', FF.Assets.wash(def.category || 'quiz'));
+    return el;
   }
 
   function guestNote() {
@@ -484,29 +614,39 @@ window.FF = window.FF || {};
     if (row && row.scrollIntoView) setTimeout(function () { try { row.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { row.scrollIntoView(); } }, 60);
   }
 
-  // A board with a loading row, then the rows, or a note. `mine` is the player's own entry path.
+  // A board: a loading row, then the top three on a podium and the rest in a list, or a note.
   function drawBoard(holder, path, opts) {
     FF.ui.clear(holder);
     holder.appendChild(FF.UI.loading(t('loading', 'Loading…')));
     var who = me();
-    return LB.top(path, BOARD_SIZE).then(function (rows) {
+    var ask = (holder._lbAsk = (holder._lbAsk || 0) + 1);   // a newer draw wins over a slow one
+    return LB.rows(path, BOARD_SIZE, { game: opts.game }).then(function (rows) {
+      if (holder._lbAsk !== ask) return;
       FF.ui.clear(holder);
       if (!rows.length) {
-        holder.appendChild(FF.ui.el('p', { class: 'social-empty' }, opts.empty));
+        var empty = FF.ui.div('lb-empty');
+        empty.appendChild(icon('trophy'));
+        empty.appendChild(FF.ui.el('p', {}, opts.empty));
+        holder.appendChild(empty);
         return;
       }
-      holder.appendChild(board(rows, who.uid, { meta: opts.meta, highlight: opts.highlight }));
+      holder.appendChild(podium(rows.slice(0, 3), who.uid));
+      if (rows.length > 3) holder.appendChild(board(rows.slice(3), who.uid, { start: 3, highlight: opts.highlight }));
       var mine = rows.some(function (r) { return r.key === who.uid; });
       if (mine) { if (opts.highlight) scrollToMe(holder); return; }
       FF.Cloud.get(path + '/' + who.uid).then(function (own) {
-        if (!own || typeof own.score !== 'number') return;
+        if (!own || typeof own.score !== 'number' || holder._lbAsk !== ask) return;
         var you = FF.ui.div('lb-you');
-        you.appendChild(FF.ui.span('lb-you__label', t('lbYou', 'You')));
+        you.appendChild(FF.Players.avatarEl({ name: who.name, avatar: who.avatar }, 'lb__ava'));
+        var text = FF.ui.span('lb-you__text');
+        text.appendChild(FF.ui.span('lb-you__label', t('lbYourBest', 'Your best')));
+        text.appendChild(FF.ui.span('lb-you__note', t('lbNotTopN', 'Not in the top {n} yet. Keep going!', { n: BOARD_SIZE })));
+        you.appendChild(text);
         you.appendChild(FF.ui.span('lb-you__score', fmt(own.score)));
-        you.appendChild(FF.ui.span('lb-you__note', t('lbNotTopN', 'Not in the top {n} yet. Keep going!', { n: BOARD_SIZE })));
         holder.appendChild(you);
       }).catch(function () {});
     }).catch(function () {
+      if (holder._lbAsk !== ask) return;
       FF.ui.clear(holder);
       holder.appendChild(offlineNote());
     });
@@ -521,10 +661,13 @@ window.FF = window.FF || {};
       var b = FF.ui.el('button', { type: 'button', class: 'lb-place' });
       b.appendChild(FF.ui.el('strong', { class: 'lb-place__rank' }, '#' + p.rank));
       var label = p.period === 'daily' ? t('lbDailyToday', 'Daily challenge') : gameName(p.game);
-      var when = p.period === 'all' ? t('lbAllTime', 'All time') : p.period === 'daily' ? t('today', 'Today') : t('lbThisWeek', 'This week');
-      b.appendChild(FF.ui.span('lb-place__text', label + ' · ' + when));
+      var when = p.period === 'all' ? t('lbAllTime', 'All time') : p.period === 'month' ? t('lbThisMonth', 'This month') : p.period === 'daily' ? t('today', 'Today') : t('lbThisWeek', 'This week');
+      var text = FF.ui.span('lb-place__text');
+      text.appendChild(FF.ui.span('lb-place__name', label));
+      text.appendChild(FF.ui.span('lb-place__when', when));
+      b.appendChild(text);
       b.addEventListener('click', function () {
-        FF.Nav.go('leaderboard', { tab: p.period === 'daily' ? 'daily' : 'games', game: p.game, period: p.period === 'all' ? 'all' : 'week', highlight: true });
+        FF.Nav.go('leaderboard', { tab: p.period === 'daily' ? 'daily' : 'games', game: p.game, period: p.period === 'daily' ? 'week' : p.period, highlight: true });
       });
       li.appendChild(b);
       strip.appendChild(li);
@@ -532,139 +675,248 @@ window.FF = window.FF || {};
     return strip;
   }
 
+  /* The game picker: a button that opens a searchable list (a pop-over on wide screens,
+     a sheet from the bottom on phones). opts: { value, featured: [ids], onChange(id) } */
+  function gamePicker(opts) {
+    var value = opts.value || ALL_GAMES;
+    var wrap = FF.ui.div('lbp');
+    var listId = 'lbp-list-' + Math.floor(Math.random() * 1e6);
+    var btn = FF.ui.el('button', { type: 'button', class: 'lbp-btn', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', 'aria-controls': listId });
+    var thumbSlot = FF.ui.span('lbp-btn__thumb');
+    var text = FF.ui.span('lbp-btn__text');
+    text.appendChild(FF.ui.span('lbp-btn__kicker', t('lbGame', 'Game')));
+    var name = FF.ui.span('lbp-btn__name', '');
+    text.appendChild(name);
+    btn.appendChild(thumbSlot);
+    btn.appendChild(text);
+    var chev = icon('chevron-down');
+    if (chev.classList) chev.classList.add('lbp-btn__chev');
+    btn.appendChild(chev);
+    wrap.appendChild(btn);
+
+    var backdrop = FF.ui.div('lbp-backdrop');
+    var panel = FF.ui.el('div', { class: 'lbp-panel', role: 'dialog', 'aria-label': t('lbPickGame', 'Pick a game') });
+    var head = FF.ui.div('lbp-panel__head');
+    head.appendChild(FF.ui.el('strong', { class: 'lbp-panel__title' }, t('lbPickGame', 'Pick a game')));
+    head.appendChild(FF.UI.iconButton('x', t('close', 'Close'), function () { close(true); }, 'lbp-close'));
+    panel.appendChild(head);
+    var search = FF.ui.el('input', { type: 'search', class: 'input lbp-search', placeholder: t('lbSearchGames', 'Search games'), 'aria-label': t('lbSearchGames', 'Search games'), autocomplete: 'off' });
+    panel.appendChild(search);
+    var list = FF.ui.el('div', { class: 'lbp-list', role: 'listbox', id: listId, 'aria-label': t('lbGames', 'Games') });
+    panel.appendChild(list);
+    wrap.appendChild(backdrop);
+    wrap.appendChild(panel);
+
+    var all = LB.games().map(function (g) { return g.id; }).sort(function (a, b) { return gameName(a).localeCompare(gameName(b)); });
+    var featured = (opts.featured || []).filter(function (id) { return all.indexOf(id) !== -1; }).slice(0, 6);
+
+    function option(id) {
+      var o = FF.ui.el('button', { type: 'button', class: 'lbp-opt' + (id === value ? ' is-on' : ''), role: 'option', 'aria-selected': id === value ? 'true' : 'false', 'data-id': id });
+      o.appendChild(coverOf(id));
+      o.appendChild(FF.ui.span('lbp-opt__name', gameName(id)));
+      if (id === value) { var ck = icon('check'); if (ck.classList) ck.classList.add('lbp-opt__check'); o.appendChild(ck); }
+      o.addEventListener('click', function () { pick(id); });
+      return o;
+    }
+    function fill(q) {
+      FF.ui.clear(list);
+      q = (q || '').trim().toLowerCase();
+      if (q) {
+        var hits = all.filter(function (id) { return gameName(id).toLowerCase().indexOf(q) !== -1; });
+        if (gameName(ALL_GAMES).toLowerCase().indexOf(q) !== -1) hits.unshift(ALL_GAMES);
+        if (!hits.length) list.appendChild(FF.ui.el('p', { class: 'lbp-none' }, t('lbNoGames', 'No games match.')));
+        hits.forEach(function (id) { list.appendChild(option(id)); });
+        return;
+      }
+      list.appendChild(option(ALL_GAMES));
+      if (featured.length) {
+        list.appendChild(FF.ui.el('p', { class: 'lbp-group' }, t('lbMostPlayedShort', 'Most played')));
+        featured.forEach(function (id) { list.appendChild(option(id)); });
+      }
+      list.appendChild(FF.ui.el('p', { class: 'lbp-group' }, t('lbEveryGame', 'Every game')));
+      all.forEach(function (id) { list.appendChild(option(id)); });
+    }
+    function options() { return Array.prototype.slice.call(list.querySelectorAll('.lbp-opt')); }
+    function show() {
+      FF.ui.clear(thumbSlot);
+      thumbSlot.appendChild(coverOf(value));
+      name.textContent = gameName(value);
+    }
+    function onDoc(e) { if (!wrap.contains(e.target)) close(false); }
+    function open() {
+      search.value = '';
+      fill('');
+      wrap.classList.add('is-open');
+      btn.setAttribute('aria-expanded', 'true');
+      document.addEventListener('pointerdown', onDoc, true);
+      var phone = window.matchMedia && window.matchMedia('(max-width: 599px)').matches;
+      setTimeout(function () {
+        var on = list.querySelector('.lbp-opt.is-on');
+        if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
+        (phone ? (on || options()[0]) : search).focus();
+      }, 30);
+    }
+    function close(refocus) {
+      if (!wrap.classList.contains('is-open')) return;
+      wrap.classList.remove('is-open');
+      btn.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('pointerdown', onDoc, true);
+      if (refocus) btn.focus();
+    }
+    function pick(id) {
+      var changed = id !== value;
+      value = id;
+      show();
+      close(true);
+      if (changed && opts.onChange) opts.onChange(id);
+    }
+    btn.addEventListener('click', function () { if (wrap.classList.contains('is-open')) close(true); else open(); });
+    backdrop.addEventListener('click', function () { close(true); });
+    search.addEventListener('input', function () { fill(search.value); });
+    panel.addEventListener('keydown', function (e) {
+      var opts2 = options();
+      var at = opts2.indexOf(document.activeElement);
+      if (e.key === 'Escape') { e.preventDefault(); close(true); return; }
+      if (e.key === 'ArrowDown') { e.preventDefault(); (opts2[at + 1] || opts2[0] || search).focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); if (at <= 0) search.focus(); else opts2[at - 1].focus(); }
+      else if (e.key === 'Enter' && document.activeElement === search && opts2.length) { e.preventDefault(); pick(opts2[0].getAttribute('data-id')); }
+    });
+    show();
+    return { el: wrap, close: close };
+  }
+
   function dailyTab(box, highlight) {
     var D = FF.Daily;
-    var tools = FF.ui.div('lb-tools');
-    tools.appendChild(FF.UI.segmented({
-      label: t('lbWhichDay', 'Which day'), value: state.day, compact: true,
+    var card = FF.ui.div('lb-day');
+    var thumb = FF.ui.span('lb-day__thumb');
+    var text = FF.ui.div('lb-day__text');
+    var kicker = FF.ui.span('lb-day__kicker', '');
+    var title = FF.ui.el('strong', { class: 'lb-day__name' }, '');
+    text.appendChild(kicker);
+    text.appendChild(title);
+    card.appendChild(thumb);
+    card.appendChild(text);
+    var cta = D && !D.played() ? FF.UI.button(t('lbPlayDaily', 'Play'), { class: 'btn-primary lb-day__play', icon: 'play', onClick: function () { D.start(); } }) : null;
+    if (cta) card.appendChild(cta);
+    box.appendChild(card);
+    box.appendChild(FF.UI.segmented({
+      label: t('lbWhichDay', 'Which day'), value: state.day,
       options: [{ label: t('today', 'Today'), value: 'today' }, { label: t('yesterday', 'Yesterday'), value: 'yesterday' }],
       onChange: function (v) { state.day = v; draw(false); }
     }));
-    box.appendChild(tools);
-    var title = FF.ui.el('p', { class: 'lb-caption' }, '');
-    box.appendChild(title);
-    var holder = FF.ui.div('social-board');
+    var holder = FF.ui.div('social-board lb-board');
     box.appendChild(holder);
     function draw(hl) {
       var d = new Date();
       if (state.day === 'yesterday') d.setUTCDate(d.getUTCDate() - 1);
       var key = utcKey(d);
+      kicker.textContent = state.day === 'today' ? t('lbTodaysGame', 'Today’s game') : t('lbYesterdaysGame', 'Yesterday’s game');
       title.textContent = '';
-      (state.day === 'today' ? LB.dailyGame(key) : LB.dailyGameOn(key)).then(function (id) {
-        title.textContent = id ? t('lbDailyGame', 'Game: {game}', { game: gameName(id) }) : (state.day === 'today' ? '' : t('lbDailyQuiz', 'Game: daily quiz'));
-      });
-      var after = state.day === 'today' && D ? D.submit().catch(function () {}) : Promise.resolve();
-      after.then(function () {
-        drawBoard(holder, 'daily/' + key, {
-          highlight: hl,
-          empty: state.day === 'today' ? t('lbEmpty', 'No scores yet today. Be the first.') : t('lbEmptyDay', 'Nobody played that day.')
+      FF.ui.clear(thumb);
+      var gameP = state.day === 'today' ? LB.dailyGame(key) : LB.dailyGameOn(key);
+      gameP.then(function (id) {
+        title.textContent = id ? gameName(id) : t('lbDailyQuizName', 'Daily quiz');
+        FF.ui.clear(thumb);
+        thumb.appendChild(coverOf(id));
+        var after = state.day === 'today' && D ? D.submit().catch(function () {}) : Promise.resolve();
+        return after.then(function () {
+          drawBoard(holder, 'daily/' + key, {
+            highlight: hl, game: id,
+            empty: state.day === 'today' ? t('lbEmpty', 'No scores yet today. Be the first.') : t('lbEmptyDay', 'Nobody played that day.')
+          });
         });
       });
     }
-    var cta = D && !D.played() ? FF.UI.button(t('startDaily', 'Start today’s challenge'), { class: 'btn-primary', icon: 'play', onClick: function () { D.start(); } }) : null;
-    if (cta) tools.appendChild(cta);
     draw(highlight);
   }
 
   function gamesTab(box, highlight) {
-    var holder = FF.ui.div('social-board');
-    var chips = FF.ui.el('div', { class: 'lb-chips', role: 'group', 'aria-label': t('lbPickGame', 'Pick a game') });
-    var tools = FF.ui.div('lb-tools');
-    var picker = FF.ui.el('select', { class: 'input lb-picker', 'aria-label': t('lbAllGames', 'All games') });
-    picker.appendChild(FF.ui.el('option', { value: '' }, t('lbAllGamesPick', 'All games…')));
-    LB.games().slice().sort(function (a, b) { return gameName(a.id).localeCompare(gameName(b.id)); }).forEach(function (g) {
-      picker.appendChild(FF.ui.el('option', { value: g.id }, gameName(g.id)));
-    });
-    tools.appendChild(FF.UI.segmented({
-      label: t('lbPeriod', 'Period'), value: state.period, compact: true,
-      options: [{ label: t('lbThisWeek', 'This week'), value: 'week' }, { label: t('lbAllTime', 'All time'), value: 'all' }],
+    var holder = FF.ui.div('social-board lb-board');
+    var slot = FF.ui.div('lb-pick');
+    box.appendChild(slot);
+    box.appendChild(FF.UI.segmented({
+      label: t('lbPeriod', 'Period'), value: state.period,
+      options: [
+        { label: t('lbThisWeek', 'This week'), value: 'week' },
+        { label: t('lbThisMonth', 'This month'), value: 'month' },
+        { label: t('lbAllTime', 'All time'), value: 'all' }
+      ],
       onChange: function (v) { state.period = v; draw(false); }
     }));
-    tools.appendChild(picker);
-    box.appendChild(FF.ui.el('p', { class: 'lb-caption' }, t('lbMostPlayed', 'The most played games this week. Solo games on the standard settings count.')));
-    box.appendChild(chips);
-    box.appendChild(tools);
     box.appendChild(holder);
 
-    var featured = [];
-    function drawChips() {
-      FF.ui.clear(chips);
-      var list = featured.slice();
-      if (state.game && list.indexOf(state.game) === -1) list.unshift(state.game);
-      list.forEach(function (id) {
-        var on = id === state.game;
-        var b = FF.ui.el('button', { type: 'button', class: 'chip lb-chip' + (on ? ' active' : ''), 'aria-pressed': on ? 'true' : 'false' }, gameName(id));
-        b.addEventListener('click', function () { state.game = id; picker.value = ''; drawChips(); draw(false); });
-        chips.appendChild(b);
-      });
-    }
     function draw(hl) {
-      if (!state.game) return;
-      drawBoard(holder, LB.path(state.game, state.period), {
-        highlight: hl,
-        empty: state.period === 'week' ? t('lbEmptyWeek', 'No scores this week yet. Be the first.') : t('lbEmptyAll', 'No scores yet. Be the first.')
-      });
+      var path = state.game === ALL_GAMES ? LB.totalsPath(state.period) : LB.path(state.game, state.period);
+      var empty = state.period === 'week' ? t('lbEmptyWeek', 'No scores this week yet. Be the first.')
+        : state.period === 'month' ? t('lbEmptyMonth', 'No scores this month yet. Be the first.')
+        : t('lbEmptyAll', 'No scores yet. Be the first.');
+      var before = state.game === ALL_GAMES ? LB.syncTotals().catch(function () {}) : Promise.resolve();
+      before.then(function () { drawBoard(holder, path, { highlight: hl, empty: empty }); });
     }
-    picker.addEventListener('change', function () {
-      if (!picker.value) return;
-      state.game = picker.value;
-      drawChips();
-      draw(false);
-    });
+    if (state.game !== ALL_GAMES && !FF.Games.get(state.game)) state.game = ALL_GAMES;
     LB.featured().then(function (ids) {
-      featured = ids;
-      if (!state.game || !FF.Games.get(state.game)) state.game = ids[0] || null;
-      drawChips();
+      slot.appendChild(gamePicker({
+        value: state.game, featured: ids,
+        onChange: function (id) { state.game = id; draw(false); }
+      }).el);
       draw(highlight);
     });
+  }
+
+  function soonRow() {
+    var row = FF.ui.el('section', { class: 'lb-soon', 'aria-label': t('comingSoon', 'Coming soon') });
+    [['shield', t('leagues', 'Leagues')], ['trophy', t('tournaments', 'Tournaments')]].forEach(function (s) {
+      var c = FF.ui.div('lb-soon__item');
+      var ic = FF.ui.span('lb-soon__icon');
+      ic.appendChild(icon(s[0]));
+      c.appendChild(ic);
+      c.appendChild(FF.ui.el('strong', { class: 'lb-soon__title' }, s[1]));
+      c.appendChild(FF.ui.span('lb-soon__badge', t('comingSoon', 'Coming soon')));
+      row.appendChild(c);
+    });
+    return row;
   }
 
   LB.views = {
     leaderboard: function (main, params) {
       params = params || {};
-      if (params.tab) state.tab = params.tab;
+      if (params.tab === 'daily' || params.tab === 'games') state.tab = params.tab;
       if (params.game) state.game = params.game;
-      if (params.period) state.period = params.period;
+      if (PERIODS.indexOf(params.period) !== -1) state.period = params.period;
       if (params.tab === 'daily') state.day = 'today';
       var highlight = !!params.highlight;
       if (FF.App._currentParams) FF.App._currentParams = {};   // a refresh should not scroll again
 
       main.appendChild(FF.App.pageBanner(t('leaderboards', 'Leaderboards'),
-        t('lbLead', 'See how you rank against players everywhere: the daily challenge, the most played games, and soon leagues and tournaments.'),
+        t('lbLeadShort', 'See how you rank against players everywhere.'),
         FF.Assets.artUrl('ui', 'gamenight')));
 
       if (!FF.Cloud.available()) { main.appendChild(guestNote()); return; }
 
-      var season = seasonNote();
-      if (season) main.appendChild(season);
+      var page = FF.ui.div('lb-page');
+      main.appendChild(page);
 
       var strip = placesStrip();
-      if (strip) {
-        main.appendChild(FF.App.sectionHead(t('lbYourPlaces', 'Your places')));
-        main.appendChild(strip);
-      }
+      if (strip) page.appendChild(strip);
 
       var tabs = FF.ui.div('lb-tabs');
       tabs.appendChild(FF.UI.segmented({
         label: t('leaderboards', 'Leaderboards'), value: state.tab,
         options: [
           { label: t('lbDailyToday', 'Daily challenge'), value: 'daily', icon: 'calendar' },
-          { label: t('lbGames', 'Games'), value: 'games', icon: 'game-controller' },
-          { label: t('leagues', 'Leagues'), value: 'leagues', icon: 'shield' },
-          { label: t('tournaments', 'Tournaments'), value: 'tournaments', icon: 'trophy' }
+          { label: t('lbGames', 'Games'), value: 'games', icon: 'game-controller' }
         ],
         onChange: function (v) { state.tab = v; drawTab(false); }
       }));
-      main.appendChild(tabs);
+      page.appendChild(tabs);
       var box = FF.ui.div('lb-panel');
-      main.appendChild(box);
+      page.appendChild(box);
+      page.appendChild(soonRow());
 
       function drawTab(hl) {
         FF.ui.clear(box);
         if (state.tab === 'daily') dailyTab(box, hl);
-        else if (state.tab === 'games') gamesTab(box, hl);
-        else if (state.tab === 'leagues') box.appendChild(comingSoon('shield', t('leagues', 'Leagues'), t('lbLeaguesSoon', 'Play through the season, move up a division, and see where you finish.')));
-        else box.appendChild(comingSoon('trophy', t('tournaments', 'Tournaments'), t('lbTournamentsSoon', 'Timed events with their own leaderboard and a champion at the end.')));
+        else gamesTab(box, hl);
       }
       drawTab(highlight);
     }
