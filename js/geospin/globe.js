@@ -293,7 +293,7 @@ window.FF = window.FF || {};
     var earthMat = new THREE.MeshPhongMaterial({ map: tex(earthImg), specular: new THREE.Color(0x3a5a8c), shininess: 22 });
     var earth = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 96), earthMat);
     spinner.add(earth);
-    loadImage(OCEAN_SRC).then(function (img) {
+    var oceanP = loadImage(OCEAN_SRC).then(function (img) {
       if (dead) return;
       var t = new THREE.Texture(img); t.needsUpdate = true;
       earthMat.specularMap = t;
@@ -323,7 +323,7 @@ window.FF = window.FF || {};
 
     // Clouds drift a little on their own.
     var clouds = null;
-    loadImage(CLOUDS_SRC).then(function (img) {
+    var cloudsP = loadImage(CLOUDS_SRC).then(function (img) {
       if (dead) return;
       var t = new THREE.Texture(img); t.needsUpdate = true;
       clouds = new THREE.Mesh(new THREE.SphereGeometry(1.014, 96, 64),
@@ -514,6 +514,50 @@ window.FF = window.FF || {};
     step(now());
     start();
 
+    /* Warm-up. A new shader is compiled, and a big picture uploaded, the first time the GPU
+       draws it; a slow GPU then stops drawing for a moment (2.5 s on an Intel laptop) while the
+       game's clock runs on, so the first spin froze and the board opened before it landed. Here
+       every shader the rounds need is compiled up front and the GPU is given time to finish;
+       settled() says when. The warm meshes stay (hidden) so their shaders are never released:
+       three.js deletes a shader when its last material is disposed, and dropHighlight() disposes
+       the highlight's material every round, which made every spin start by compiling it again. */
+    var warmMeshes = [];
+    function warmMesh(mat) {
+      var m = new THREE.Mesh(new THREE.PlaneGeometry(0.001, 0.001), mat);
+      m.position.set(0, 0, 1.5);
+      scene.add(m);
+      warmMeshes.push(m);
+    }
+    var warmCanvas = document.createElement('canvas');
+    warmCanvas.width = warmCanvas.height = 4;
+    var warmTex = new THREE.CanvasTexture(warmCanvas);
+    if (THREE.SRGBColorSpace) warmTex.colorSpace = THREE.SRGBColorSpace;
+    warmMesh(new THREE.MeshBasicMaterial({ map: warmTex, transparent: true, depthWrite: false, opacity: 0 }));   // highlight
+    warmMesh(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));   // locator ring
+    // Resolves when the GPU has done all the work sent so far (WebGL2 fence), or after maxMs.
+    function gpuDone(maxMs) {
+      var gl = renderer.getContext();
+      return new Promise(function (resolve) {
+        if (!gl || typeof gl.fenceSync !== 'function') { requestAnimationFrame(function () { requestAnimationFrame(function () { resolve(); }); }); return; }
+        var sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl.flush();
+        var t0 = now();
+        (function poll() {
+          var doneNow = dead || !sync || gl.getSyncParameter(sync, gl.SYNC_STATUS) === gl.SIGNALED || now() - t0 > maxMs;
+          if (!doneNow) { setTimeout(poll, 30); return; }
+          if (sync) gl.deleteSync(sync);
+          resolve();
+        })();
+      });
+    }
+    var warm = Promise.all([oceanP, cloudsP]).then(function () {
+      if (dead) return;
+      try { renderer.compile(scene, camera); } catch (e) { /* drawn anyway */ }
+      step(now());
+      warmMeshes.forEach(function (m) { m.visible = false; });
+      return gpuDone(5000);
+    });
+
     function target(code) {
       var ps = poseFor(code);
       return { spin: spinFor(ps.lon), tilt: ps.lat * DEG, zoom: zoomFor(ps.span) };
@@ -553,6 +597,7 @@ window.FF = window.FF || {};
       pause: function () { paused = true; stop(); },
       resume: function () { paused = false; start(); },
       renderOnce: function () { step(now()); },
+      warm: warm,
       destroy: function () {
         dead = true; stop();
         document.removeEventListener('visibilitychange', onVisible);
@@ -772,6 +817,12 @@ window.FF = window.FF || {};
       pause: function () { if (impl) impl.pause(); },
       resume: function () { if (impl) impl.resume(); },
       renderOnce: function () { if (impl) impl.renderOnce(); },
+      // When the globe is drawn and the GPU has caught up (webglGlobe's warm-up), at most maxMs.
+      settled: function (maxMs) {
+        var cap = new Promise(function (resolve) { setTimeout(resolve, maxMs || 6000); });
+        var ok = (api.ready || Promise.resolve()).then(function () { return impl && impl.warm; }, function () {});
+        return Promise.race([ok, cap]);
+      },
       destroy: function () {
         dead = true;
         if (impl) impl.destroy();

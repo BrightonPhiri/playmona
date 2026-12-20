@@ -1084,7 +1084,12 @@ window.FF = window.FF || {};
       });
     }
 
-    next();
+    // The first spin waits for the globe to be drawn and warmed up (globe.js settled()), so a slow
+    // GPU catching up does not freeze it while the round's clock runs on.
+    var begun = false;
+    function begin() { if (begun || !stillShown(api)) return; begun = true; next(); }
+    if (globe && typeof globe.settled === 'function') globe.settled(6000).then(begin, begin);
+    else begin();
   }
 
   /* ================= online ================= */
