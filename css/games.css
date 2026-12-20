@@ -853,7 +853,7 @@
 /* ============ Hidden Object ============ */
 .hob { gap: var(--sp-2); }
 .hob-meta { justify-content: center; flex-wrap: wrap; }
-.hob-msg { min-height: 1.5em; text-align: center; color: var(--muted); font-weight: 700; }
+.hob-msg { flex: 1 1 auto; min-width: 0; font-size: var(--fs-sm); line-height: 1.25; color: var(--muted); font-weight: 700; }
 .hob-msg.is-good { color: var(--success); }
 .hob-msg.is-out { color: var(--danger); }
 .hob-board {
@@ -861,7 +861,7 @@
   width: min(100%, calc(100vh - 290px + 220px + var(--sp-3)), 1100px);
   min-width: min(100%, 520px); margin: 0 auto;
 }
-.hob-viewwrap { position: relative; min-width: 0; }
+.hob-viewwrap { position: relative; min-width: 0; justify-self: center; width: 100%; }
 .hob-view {
   position: relative; aspect-ratio: 1 / 1; overflow: hidden;
   border-radius: var(--r-md); background: var(--surface-2); box-shadow: var(--shadow-2);
@@ -887,7 +887,8 @@
   color: #fff; background: rgba(220, 38, 38, 0.92); box-shadow: 0 0 0 2px #fff;
 }
 .hob-miss svg { width: 20px; height: 20px; }
-.hob-zoom { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
+.hob-under { display: flex; align-items: center; gap: var(--sp-2); margin-top: 6px; min-height: 40px; }
+.hob-zoom { display: flex; justify-content: flex-end; gap: 6px; flex: 0 0 auto; }
 .hob-zoom__btn {
   width: 40px; height: 40px; display: grid; place-items: center; padding: 0;
   border: 1px solid var(--border); border-radius: 50%; background: var(--surface-2); color: var(--text); cursor: pointer;
@@ -916,13 +917,15 @@
 .hob-chip.is-found .hob-chip__tick::after { content: ""; width: 5px; height: 9px; margin-top: -2px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .hob-chip.is-missed { box-shadow: inset 0 0 0 2px #f59e0b; }
 .hob-foot { display: flex; justify-content: center; align-items: center; min-height: 48px; }
+.hob-foot:empty { display: none; }
 @media (max-width: 759px) {
-  .hob-board { grid-template-columns: 1fr; width: min(100%, calc(100vh - 280px)); min-width: min(100%, 300px); gap: var(--sp-2); }
+  /* The picture's own width is set by fit() in hiddenObject.js, so the whole list stays on screen. */
+  .hob-board { grid-template-columns: 1fr; width: 100%; min-width: 0; gap: var(--sp-2); }
   .hob-view { border-radius: var(--r-sm); }
-  .hob-listbox { padding: var(--sp-2); background: transparent; border: 0; box-shadow: none; }
+  .hob-listbox { padding: 0; background: transparent; border: 0; box-shadow: none; }
   .hob-list__title { display: none; }
-  .hob-list { flex-direction: row; flex-wrap: wrap; justify-content: center; }
-  .hob-chip { min-height: 30px; padding: 2px 10px 2px 6px; font-size: var(--fs-sm); }
+  .hob-list { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 5px; }
+  .hob-chip { min-height: 28px; padding: 2px 9px 2px 5px; gap: 6px; font-size: var(--fs-sm); }
 }
 @keyframes gm-shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
 

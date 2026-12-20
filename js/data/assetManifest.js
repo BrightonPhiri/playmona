@@ -315,17 +315,17 @@ FF.AssetManifest = {
     "train-station-b": "d0eb2bde"
   },
   "games/hiddenObject": {
-    "attic": "50a92ebb",
-    "bakery": "a054246e",
-    "castle-kitchen": "2de8ed49",
-    "fairy-forest": "d2aec486",
-    "greenhouse": "345b1b2b",
-    "inventor-workshop": "3db36c1e",
-    "jungle-temple": "9e5c957f",
-    "kids-bedroom": "c466e0fb",
-    "moon-base": "afced97a",
-    "pirate-ship": "70da29db",
-    "wizard-library": "0cca3ec3"
+    "attic": "8ababbc8",
+    "bakery": "213e4ad9",
+    "castle-kitchen": "7bd10a7a",
+    "fairy-forest": "7aeadbf0",
+    "greenhouse": "002e9495",
+    "inventor-workshop": "7e5080ea",
+    "jungle-temple": "7b21227a",
+    "kids-bedroom": "056bd11f",
+    "moon-base": "e9f92af8",
+    "pirate-ship": "0e410a9c",
+    "wizard-library": "1e7525b9"
   },
   "games/missionTrail/buildings": {
     "block-glass": "bcf62b9e",

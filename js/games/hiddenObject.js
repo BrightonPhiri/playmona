@@ -201,9 +201,9 @@ window.FF = window.FF || {};
     countEl.setAttribute('aria-live', 'polite');
     meta.appendChild(countEl);
     stage.appendChild(meta);
+    // The message line sits under the picture, beside the zoom buttons (see below).
     var chip = FF.ui.div('hob-msg', '');
     chip.setAttribute('aria-live', 'polite');
-    stage.appendChild(chip);
 
     var board = FF.ui.div('hob-board is-waiting');
 
@@ -223,7 +223,10 @@ window.FF = window.FF || {};
     zoomBar.appendChild(zIn);
     zoomBar.appendChild(zOut);
     zoomBar.appendChild(zReset);
-    wrap.appendChild(zoomBar);
+    var under = FF.ui.div('hob-under');
+    under.appendChild(chip);
+    under.appendChild(zoomBar);
+    wrap.appendChild(under);
     board.appendChild(wrap);
 
     // The list.
@@ -245,6 +248,26 @@ window.FF = window.FF || {};
     var foot = FF.ui.div('hob-foot');
     stage.appendChild(foot);
     root.appendChild(stage);
+
+    /* Phones: the list sits under the picture, so the picture takes only the
+       height the bars and the whole list leave. Nobody should have to scroll
+       to read what they are looking for. */
+    function fit() {
+      if (!stage.isConnected) return;
+      wrap.style.width = '';
+      if (window.innerWidth >= 760) return;          // wide screens: the list is beside the picture
+      var scroller = stage.closest ? stage.closest('.game-shell__content') : null;
+      var sv = view.getBoundingClientRect();
+      var top = sv.top + (scroller ? scroller.scrollTop : 0);
+      var below = stage.getBoundingClientRect().bottom - sv.bottom;
+      var pad = scroller ? (parseFloat(window.getComputedStyle(scroller).paddingBottom) || 0) : 0;
+      var avail = Math.floor(window.innerHeight - top - below - pad);
+      if (avail < sv.width) wrap.style.width = Math.max(220, avail) + 'px';
+    }
+    function onResize() { if (!stage.isConnected) { window.removeEventListener('resize', onResize); return; } fit(); }
+    window.addEventListener('resize', onResize);
+    fit();
+    timers.push(setTimeout(fit, 0));
 
     /* ---- zoom and drag ---- */
     var vw = { z: 1, x: 0, y: 0 };
@@ -403,10 +426,13 @@ window.FF = window.FF || {};
       var r = finish();
       if (!o.onDone) return;
       if (o.nextLabel) {
-        foot.appendChild(FF.GameUI.action(o.nextLabel, function () {
+        var nextBtn = FF.GameUI.action(o.nextLabel, function () {
           api.audio.play('select');
           o.onDone(r);
-        }, { icon: 'arrow-right' }));
+        }, { icon: 'arrow-right' });
+        foot.appendChild(nextBtn);
+        // The picture fills the phone screen, so bring the button up into view.
+        if (nextBtn.scrollIntoView) later(function () { nextBtn.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 400);
       } else later(function () { o.onDone(r); }, 1600);
     }
 
