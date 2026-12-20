@@ -435,7 +435,7 @@
 .bk-box {
   position: relative; aspect-ratio: 1; width: 100%; padding: 0; border: none; cursor: default;
   border-radius: var(--r-lg); background: #fff; overflow: hidden;
-  box-shadow: 0 6px 0 color-mix(in srgb, var(--bk-lid) 62%, #000), 0 10px 18px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 1px 2px rgba(11, 16, 48, 0.12), 0 6px 16px color-mix(in srgb, var(--bk-lid) 28%, transparent);
   transition: transform 160ms var(--ease), box-shadow 160ms var(--ease);
   -webkit-tap-highlight-color: transparent; touch-action: manipulation;
 }
@@ -443,39 +443,50 @@
 .bk-pic { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
 .bk-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .bk-pic__emoji { font-size: clamp(1.8rem, 9vw, 3rem); }
-/* The lid: a gift box in the deck colour with a ribbon cross. */
-.bk-box__lid {
-  position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+/* The cover: two doors in the deck colour that slide apart to show the picture. */
+.bk-box__lid { position: absolute; inset: 0; display: flex; border-radius: inherit; overflow: hidden; pointer-events: none; }
+.bk-box__door {
+  position: relative; flex: 1; height: 100%;
   background:
-    linear-gradient(90deg, transparent 43%, rgba(255, 255, 255, 0.75) 43%, rgba(255, 255, 255, 0.75) 57%, transparent 57%),
-    linear-gradient(0deg, transparent 43%, rgba(255, 255, 255, 0.75) 43%, rgba(255, 255, 255, 0.75) 57%, transparent 57%),
-    radial-gradient(120% 90% at 30% 15%, rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0) 55%),
-    linear-gradient(160deg, color-mix(in srgb, var(--bk-lid) 85%, #fff), var(--bk-lid) 55%, color-mix(in srgb, var(--bk-lid) 85%, #000));
-  transition: transform 260ms cubic-bezier(.4, 1.5, .5, 1), opacity 220ms var(--ease);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 45%),
+    var(--bk-lid);
+  transition: transform 260ms var(--ease);
 }
+/* Opening gets a small bounce; closing meets at the seam without crossing it. */
+.bk-box.is-open .bk-box__door, .bk-box.is-filled .bk-box__door, .bk-box.is-right .bk-box__door, .bk-box.is-wrong .bk-box__door { transition-timing-function: cubic-bezier(.3, 1.25, .5, 1); transition-duration: 300ms; }
+.bk-box__door--l { box-shadow: inset -1.5px 0 0 color-mix(in srgb, var(--bk-lid) 70%, #000); }
+.bk-box__door--r { box-shadow: inset 1.5px 0 0 color-mix(in srgb, var(--bk-lid) 55%, #fff); }
+/* A small handle on each door, either side of the seam. */
+.bk-box__door::after {
+  content: ""; position: absolute; top: 50%; width: 4px; height: 22%; translate: 0 -50%; border-radius: 4px;
+  background: rgba(255, 255, 255, 0.55);
+}
+.bk-box__door--l::after { right: 9%; }
+.bk-box__door--r::after { left: 9%; }
 .bk-box__num {
   position: absolute; top: 6px; left: 6px; z-index: 3; min-width: 1.6em; height: 1.6em; padding: 0 4px;
   display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-pill);
   background: rgba(11, 16, 48, 0.72); color: #fff; font-weight: 800; font-size: var(--fs-sm); line-height: 1;
 }
 .bk-box__ring { position: absolute; left: 0; bottom: 0; height: 6px; width: 100%; z-index: 3; background: var(--accent); transform-origin: left; transform: scaleX(0); }
-.bk-box.is-open .bk-box__lid { transform: translateY(-105%) rotate(-6deg); opacity: 0; }
-.bk-box.is-open { transform: scale(1.06); z-index: 1; box-shadow: 0 0 0 4px #fff, 0 0 26px 6px color-mix(in srgb, var(--bk-lid) 80%, #fff); }
+.bk-box.is-open .bk-box__door--l, .bk-box.is-filled .bk-box__door--l, .bk-box.is-right .bk-box__door--l, .bk-box.is-wrong .bk-box__door--l { transform: translateX(-102%); }
+.bk-box.is-open .bk-box__door--r, .bk-box.is-filled .bk-box__door--r, .bk-box.is-right .bk-box__door--r, .bk-box.is-wrong .bk-box__door--r { transform: translateX(102%); }
+.bk-box.is-open { transform: scale(1.05); z-index: 1; box-shadow: 0 0 0 3px var(--bk-lid), 0 10px 26px color-mix(in srgb, var(--bk-lid) 45%, transparent); }
 .bk-box.is-open .bk-box__ring { animation: bk-drain var(--bk-dur, 2000ms) linear forwards; }
 
 .bk-grid.is-answering .bk-box { cursor: pointer; }
 .bk-grid.is-answering .bk-box:not(.is-filled) .bk-box__lid::after {
-  content: "?"; position: absolute; left: 50%; top: 50%; width: 40%; height: 40%; translate: -50% -50%; border-radius: 50%;
-  display: flex; align-items: center; justify-content: center; background: rgba(11, 16, 48, 0.62);
-  color: #fff; font-family: var(--font-display); font-weight: 700; font-size: clamp(1.2rem, 6vw, 2rem);
+  content: "?"; position: absolute; left: 50%; top: 50%; width: 38%; height: 38%; translate: -50% -50%; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; background: #fff;
+  color: color-mix(in srgb, var(--bk-lid) 45%, #0b1030); font-family: var(--font-display); font-weight: 700; font-size: clamp(1.1rem, 5.5vw, 1.9rem);
+  box-shadow: 0 2px 8px rgba(11, 16, 48, 0.25);
 }
 .bk-grid.is-answering .bk-box:hover, .bk-grid.is-answering .bk-box:focus-visible { transform: translateY(-2px); }
 .bk-grid.is-answering .bk-box:active { transform: translateY(3px); }
-.bk-box.is-filled .bk-box__lid, .bk-box.is-right .bk-box__lid, .bk-box.is-wrong .bk-box__lid { opacity: 0; transform: translateY(-105%); }
-.bk-box.is-filled { box-shadow: inset 0 0 0 4px var(--bk-lid), 0 6px 0 color-mix(in srgb, var(--bk-lid) 62%, #000), 0 10px 18px rgba(0, 0, 0, 0.18); }
+.bk-box.is-filled { box-shadow: 0 0 0 3px var(--bk-lid), 0 6px 16px color-mix(in srgb, var(--bk-lid) 28%, transparent); }
 .bk-box.is-filled .bk-box__face { inset: 4px; border-radius: calc(var(--r-lg) - 4px); overflow: hidden; }
-.bk-box.is-right { box-shadow: 0 0 0 4px var(--success), 0 6px 0 color-mix(in srgb, var(--success) 60%, #000); animation: bk-pop 320ms var(--ease); }
-.bk-box.is-wrong { box-shadow: 0 0 0 4px var(--danger), 0 6px 0 color-mix(in srgb, var(--danger) 60%, #000); animation: bk-shake 320ms var(--ease); }
+.bk-box.is-right { box-shadow: 0 0 0 4px var(--success), 0 6px 16px color-mix(in srgb, var(--success) 30%, transparent); animation: bk-pop 320ms var(--ease); }
+.bk-box.is-wrong { box-shadow: 0 0 0 4px var(--danger), 0 6px 16px color-mix(in srgb, var(--danger) 30%, transparent); animation: bk-shake 320ms var(--ease); }
 .bk-box.is-right::after, .bk-box.is-wrong::after {
   position: absolute; top: 6px; right: 6px; z-index: 3; width: 1.7em; height: 1.7em; border-radius: 50%;
   display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 900;
@@ -513,7 +524,7 @@
 @keyframes bk-pop { 50% { transform: scale(1.08); } }
 @keyframes bk-shake { 0%, 100% { translate: 0; } 25% { translate: -6px 0; } 75% { translate: 6px 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .bk-box, .bk-box__lid, .bk-choice { transition: none !important; }
+  .bk-box, .bk-box__door, .bk-choice { transition: none !important; }
   .bk-box.is-right, .bk-box.is-wrong, .bk-box.bk-pop { animation: none !important; }
   .bk-box.is-open { transform: none; }
 }

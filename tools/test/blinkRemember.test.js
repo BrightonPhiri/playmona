@@ -162,3 +162,179 @@ test('blinkRemember: a first run reports its personal best, unless it scored not
     'a first run that scored marks a new best; one that scored nothing does not');
   assert(sets.indexOf('if (had) bestsNow') === -1, 'a first-ever best is no longer skipped');
 });
+
+/* ---------- The boxes, through the stub DOM (a fake clock drives the flashes) ---------- */
+
+const HOOK_GAME = ['js/core.js', 'js/storage.js', 'js/i18n.js', 'js/icons.js', 'js/ui-kit.js', 'js/gameUI.js', 'js/registry.js',
+  'js/data/memoryDecks.js', 'js/games/blinkRemember.js'];
+
+function allEls(node, pred, out) {
+  out = out || [];
+  if (!node) return out;
+  if (pred(node)) out.push(node);
+  (node.children || []).forEach(function (c) { allEls(c, pred, out); });
+  return out;
+}
+function hasClass(n, c) { return typeof n.className === 'string' && n.className.split(/\s+/).indexOf(c) !== -1; }
+
+/* One solo game of `boxes` boxes at 1 s each, no answer clock. */
+function playHooked(studioOn, boxes) {
+  if (studioOn === undefined) studioOn = true;
+  const FF = loadFF(HOOK_GAME);
+  const sb = FF.__sandbox;
+  // A fake clock: the game's timers run only when the test moves time on.
+  let now = 0, seq = 0;
+  let queue = [];
+  sb.setTimeout = function (fn, ms) { const id = ++seq; queue.push({ id: id, at: now + (ms || 0), fn: fn }); return id; };
+  sb.clearTimeout = function (id) { queue = queue.filter(function (q) { return q.id !== id; }); };
+  function tick(ms) {
+    const until = now + ms;
+    for (;;) {
+      queue.sort(function (a, b) { return a.at - b.at || a.id - b.id; });
+      const next = queue[0];
+      if (!next || next.at > until) break;
+      queue.shift();
+      now = next.at;
+      next.fn();
+    }
+    now = until;
+  }
+  if (studioOn) sb.__pmStudio = { events: [] };
+  FF.Storage.set('blinkRemember:setup', { boxes: boxes || 3, seconds: 1, deck: 'surprise', timer: 0 });
+  const def = FF.Games.get('blinkRemember');
+  const root = sb.document.createElement('div');
+  sb.document.body.appendChild(root);
+  const api = {
+    def: def,
+    config: { replay: true, scorers: [{ id: 'me', name: 'Me' }], players: [{ id: 'me', name: 'Me' }], mode: 'solo' },
+    ui: FF.ui, util: FF.util,
+    shell: {
+      root: root, el: sb.document.createElement('div'),
+      hideTimer: function () {}, setTitle: function () {}, updateScores: function () {}, setTimer: function () {}
+    },
+    scoring: { add: function () {}, resetStreak: function () {}, results: function () { return { results: [], winnerId: null }; } },
+    audio: { play: function () {} },
+    end: function () {}
+  };
+  FF.Random.seed('bk-hooks');
+  try { def.start(api); } finally { FF.Random.unseed(); }
+  const boxEls = function () { return allEls(root, (n) => hasClass(n, 'bk-box')); };
+  return {
+    FF, sb, root, tick, boxEls,
+    state: function () { return FF.Automation.state(); },
+    types: () => sb.__pmStudio.events.map((e) => e.type),
+    events: (type) => sb.__pmStudio.events.filter((e) => e.type === type)
+  };
+}
+
+test('blink & remember: every box is shut by two sliding doors', function () {
+  const g = playHooked(false, 6);
+  const boxes = g.boxEls();
+  assertEqual(boxes.length, 6);
+  boxes.forEach(function (b) {
+    const lid = allEls(b, (n) => hasClass(n, 'bk-box__lid'))[0];
+    assert(lid, 'a lid');
+    assertEqual(allEls(lid, (n) => hasClass(n, 'bk-box__door')).map((d) => d.className), ['bk-box__door bk-box__door--l', 'bk-box__door bk-box__door--r']);
+  });
+});
+
+/* ---------- Content Studio hooks (FF.Automation) ---------- */
+
+test('blink & remember hooks: off without the studio', function () {
+  const g = playHooked(false, 3);
+  g.tick(60000);
+  assertEqual(g.state(), null);
+  assertEqual(g.sb.__pmStudio, undefined);
+});
+
+test('blink & remember hooks: the view shows a picture only while its box is open', function () {
+  const g = playHooked(true, 3);
+  let s = g.state();
+  assertEqual([s.game, s.n, s.seconds, s.online, s.open, s.shown], ['blinkRemember', 3, 1, false, -1, null]);
+  const seen = [];
+  for (let t = 0; t < 12000; t += 50) {
+    g.tick(50);
+    s = g.state();
+    if (s.phase === 'watch') {
+      if (s.open === -1) assertEqual(s.shown, null, 'nothing shows between boxes');
+      else { assert(typeof s.shown === 'string', 'an open box shows its picture'); seen[s.open] = s.shown; }
+    }
+    if (s.phase === 'answer') break;
+  }
+  assertEqual(s.phase, 'answer');
+  assertEqual([s.open, s.shown], [-1, null]);
+  assertEqual(g.events('bk.flash').map((e) => e.data.i), [0, 1, 2]);
+  assertEqual(g.events('bk.flash').map((e) => e.data.id), seen);
+  assertEqual(g.events('bk.start')[0].data, { n: 3, seconds: 1, online: false, deck: 'surprise' });
+  assertEqual(g.events('bk.answer').length, 1);
+  assertEqual(s.picks, [null, null, null]);
+  assertEqual(s.choices.length, 6);
+  assert(s.choices.every((c) => typeof c.id === 'string' && typeof c.name === 'string'), 'choices carry id and name');
+  assertEqual(JSON.stringify(s).indexOf('"pic"'), -1, 'no card objects in the view');
+});
+
+test('blink & remember hooks: picks, a moved picture, the check and the reveal', function () {
+  const g = playHooked(true, 3);
+  g.tick(12000);
+  const truth = g.events('bk.flash').map((e) => e.data.id);
+  const choose = function (box, id) {
+    g.boxEls()[box].dispatch('click');
+    assertEqual(g.state().sheet, box);
+    const btn = allEls(g.sb.document.body, (n) => hasClass(n, 'bk-choice')).filter(function (b) {
+      return (b.attributes['aria-label'] || b.ariaLabel || '').indexOf(g.state().choices.find((c) => c.id === id).name) === 0;
+    }).pop();   // the newest sheet (the stub DOM keeps closed ones)
+    assert(btn, 'a choice button for ' + id);
+    btn.dispatch('click');
+  };
+  choose(0, truth[0]);
+  choose(1, truth[0]);                      // moves box 0's picture to box 1
+  assertEqual(g.events('bk.pick').map((e) => [e.data.i, e.data.id, e.data.moved]), [[0, truth[0], -1], [1, truth[0], 0]]);
+  assertEqual(g.state().picks, [null, truth[0], null]);
+  assertEqual(g.state().sheet, -1);
+  choose(0, truth[1]);
+  choose(2, truth[2]);
+  allEls(g.root, (n) => hasClass(n, 'bk-check'))[0].dispatch('click');
+  assertEqual(g.events('bk.check')[0].data, { filled: 3 });
+  g.tick(5000);
+  assertEqual(g.events('bk.reveal').map((e) => [e.data.i, e.data.ok]), [[0, false], [1, false], [2, true]]);
+  const d = g.events('bk.done')[0].data;
+  assertEqual([d.right, d.n], [1, 3]);
+  assert(d.points > 0, 'points for one right');
+  const s = g.state();
+  assertEqual([s.phase, s.right, s.points, s.revealed], ['done', 1, d.points, 3]);
+});
+
+test('blink & remember hooks: a room round stopped by the clock no longer reads as answering', function () {
+  const g = playHooked(true, 3);
+  // The same game as a room round: FF.Parallel hands back the round's start/stop.
+  let round = null;
+  g.FF.Parallel = {
+    active: function () { return true; },
+    run: function (api, o) { round = o.play(1, { live: null, roundText: 'Round 1 of 3', done: function () {} }); }
+  };
+  g.FF.Games.get('blinkRemember').start({
+    def: g.FF.Games.get('blinkRemember'), config: {}, ui: g.FF.ui, util: g.FF.util,
+    shell: { root: g.root, el: g.sb.document.createElement('div'), hideTimer: function () {}, setTitle: function () {}, updateScores: function () {}, setTimer: function () {} },
+    scoring: { add: function () {}, resetStreak: function () {}, results: function () { return { results: [], winnerId: null }; } },
+    audio: { play: function () {} }, end: function () {}
+  });
+  round.start();
+  g.tick(20000);   // a room plays the standard 6 boxes at 2 s
+  assertEqual([g.state().phase, g.state().online], ['answer', true]);
+  round.stop();
+  assertEqual(g.state().phase, 'over', 'time-up ends the answering');
+});
+
+test('blink & remember: the "?" badge is dark enough on every deck colour', function () {
+  const css = fs.readFileSync(path.join(ROOT, 'css/games.css'), 'utf8');
+  const rule = css.slice(css.indexOf('.bk-grid.is-answering .bk-box:not(.is-filled) .bk-box__lid::after'));
+  const color = rule.slice(rule.indexOf('color:'), rule.indexOf(';', rule.indexOf('color:')));
+  assert(/#0b1030/.test(color) && !/#000\)/.test(color), 'the glyph mixes towards the dark navy, not towards a light deck colour: ' + color);
+});
+
+test('blink & remember: doors close without overshooting the seam', function () {
+  const css = fs.readFileSync(path.join(ROOT, 'css/games.css'), 'utf8');
+  const door = css.slice(css.indexOf('.bk-box__door {'), css.indexOf('}', css.indexOf('.bk-box__door {')));
+  assert(door.indexOf('cubic-bezier(.3, 1.25') === -1, 'closing uses a curve that does not overshoot');
+  assert(/is-open \.bk-box__door[^{]*\{[^}]*cubic-bezier\(\.3, 1\.25/.test(css.replace(/\r/g, '')) || /\.bk-box\.is-open \.bk-box__door,[^{]*\{ transition-timing-function: cubic-bezier\(\.3, 1\.25/.test(css), 'opening keeps the small bounce');
+});
