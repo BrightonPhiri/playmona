@@ -178,6 +178,9 @@ window.FF = window.FF || {};
 
   function rand() { return FF._rand ? FF._rand() : Math.random(); }
 
+  // The Content Studio's event log (core.js FF.Automation): does nothing for players.
+  function emit(type, data) { if (FF.Automation) FF.Automation.emit(type, data); }
+
   function note(api, i) {
     if (api.audio && api.audio.note) api.audio.note(i, 0.35);
     else if (api.audio) api.audio.play('flip');
@@ -217,6 +220,23 @@ window.FF = window.FF || {};
     var sheet = null;
     var timers = [];
     var ended = false;
+    // For the Content Studio's view (FF.Automation.state): what a player could see right now.
+    var openAt = -1;
+    var sheetFor = -1;
+    var revealed = 0;
+    var final = null;
+    var online = !!(FF.Parallel && FF.Parallel.active && FF.Parallel.active());
+    if (FF.Automation) FF.Automation.provide('blinkRemember', function () {
+      return {
+        online: online, phase: phase, n: n, seconds: cfg.seconds,
+        open: openAt, shown: openAt !== -1 ? dealt.boxes[openAt].id : null,
+        picks: picks.slice(),
+        choices: dealt.choices.map(function (c) { return { id: c.id, name: c.name }; }),
+        sheet: sheetFor, revealed: revealed,
+        right: final ? final.right : null, points: final ? final.points : null,
+        timeLeft: null
+      };
+    });
 
     var stage = FF.GameUI.stage({ center: true, className: 'bk' });
     if (o.live) stage.appendChild(o.live);
@@ -310,6 +330,7 @@ window.FF = window.FF || {};
         later(function () {
           phase = 'answer';
           answerFrom = Date.now();
+          emit('bk.answer', { n: n });
           grid.classList.add('is-answering');
           state('turn', t('bkFillAll', 'Fill every box: tap a box to choose its picture'));
           check.style.display = '';
@@ -325,11 +346,14 @@ window.FF = window.FF || {};
       b.face.appendChild(picEl(dealt.boxes[i], 'bk-pic'));
       b.el.style.setProperty('--bk-dur', (cfg.seconds * 1000) + 'ms');
       b.el.classList.add('is-open');
+      openAt = i;
+      emit('bk.flash', { i: i, id: dealt.boxes[i].id });
       note(api, i);
       buzz(10);
       later(function () {
         b.el.classList.remove('is-open');
         b.el.classList.add('is-seen');
+        openAt = -1;
         // The picture is gone for good once the lid is down.
         later(function () { FF.ui.clear(b.face); }, calm ? 0 : 260);
         later(function () { watch(i + 1); }, GAP_MS);
@@ -371,6 +395,8 @@ window.FF = window.FF || {};
           var old = picks.indexOf(c.id);
           if (old !== -1 && old !== i) picks[old] = null;
           picks[i] = c.id;
+          sheetFor = -1;
+          emit('bk.pick', { i: i, id: c.id, moved: old !== -1 && old !== i ? old : -1 });
           api.audio.play('select');
           buzz(10);
           var s = sheet;
@@ -389,8 +415,10 @@ window.FF = window.FF || {};
         kind: 'sheet', wide: true, className: 'bk-sheet',
         title: t('bkWhichFor', 'What was in box {n}?', { n: i + 1 }),
         body: gridEl,
-        onClose: function () { sheet = null; }
+        onClose: function () { sheet = null; sheetFor = -1; }
       });
+      sheetFor = i;
+      emit('bk.sheet', { i: i });
     }
 
     /* ---------- reveal ---------- */
@@ -398,6 +426,7 @@ window.FF = window.FF || {};
       if (phase !== 'answer') return;
       phase = 'reveal';
       answerMs = Date.now() - answerFrom;
+      emit('bk.check', { filled: picks.filter(function (x) { return x; }).length });
       api.shell.hideTimer();
       if (sheet) { var s = sheet; sheet = null; s.close(); }
       check.style.display = 'none';
@@ -422,6 +451,8 @@ window.FF = window.FF || {};
         b.el.classList.add(ok ? 'is-right' : 'is-wrong');
         b.el.setAttribute('aria-label', t('bkBoxNWas', 'Box {n} was {name}', { n: k + 1, name: truth.name }) + (ok ? ' ✓' : ' ✗'));
         if (ok) { right++; note(api, k); } else api.audio.play('wrong');
+        revealed = k + 1;
+        emit('bk.reveal', { i: k, ok: ok });
         k++;
         later(step, calm ? 250 : 520);
       }
@@ -435,6 +466,8 @@ window.FF = window.FF || {};
     function finish(right) {
       phase = 'done';
       var res = result(right);
+      final = res;
+      emit('bk.done', { right: right, n: n, points: res.points });
       if (right >= n) {
         state('best', t('bkAllRight', 'All {n} right!', { n: n }));
         api.audio.play('winner');
@@ -461,7 +494,12 @@ window.FF = window.FF || {};
     }
 
     return {
-      start: function () { phase = 'watch'; grid.classList.add('is-watching'); countIn(COUNT_IN); },
+      start: function () {
+        phase = 'watch';
+        grid.classList.add('is-watching');
+        emit('bk.start', { n: n, seconds: cfg.seconds, online: online, deck: cfg.deck });
+        countIn(COUNT_IN);
+      },
       stop: function () {
         var right = score(dealt.boxes, picks);
         if (answerMs == null && phase === 'answer') answerMs = Date.now() - answerFrom;

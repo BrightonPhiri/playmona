@@ -237,3 +237,69 @@ test('blink & remember: every box is shut by two sliding doors', function () {
     assertEqual(allEls(lid, (n) => hasClass(n, 'bk-box__door')).map((d) => d.className), ['bk-box__door bk-box__door--l', 'bk-box__door bk-box__door--r']);
   });
 });
+
+/* ---------- Content Studio hooks (FF.Automation) ---------- */
+
+test('blink & remember hooks: off without the studio', function () {
+  const g = playHooked(false, 3);
+  g.tick(60000);
+  assertEqual(g.state(), null);
+  assertEqual(g.sb.__pmStudio, undefined);
+});
+
+test('blink & remember hooks: the view shows a picture only while its box is open', function () {
+  const g = playHooked(true, 3);
+  let s = g.state();
+  assertEqual([s.game, s.n, s.seconds, s.online, s.open, s.shown], ['blinkRemember', 3, 1, false, -1, null]);
+  const seen = [];
+  for (let t = 0; t < 12000; t += 50) {
+    g.tick(50);
+    s = g.state();
+    if (s.phase === 'watch') {
+      if (s.open === -1) assertEqual(s.shown, null, 'nothing shows between boxes');
+      else { assert(typeof s.shown === 'string', 'an open box shows its picture'); seen[s.open] = s.shown; }
+    }
+    if (s.phase === 'answer') break;
+  }
+  assertEqual(s.phase, 'answer');
+  assertEqual([s.open, s.shown], [-1, null]);
+  assertEqual(g.events('bk.flash').map((e) => e.data.i), [0, 1, 2]);
+  assertEqual(g.events('bk.flash').map((e) => e.data.id), seen);
+  assertEqual(g.events('bk.start')[0].data, { n: 3, seconds: 1, online: false, deck: 'surprise' });
+  assertEqual(g.events('bk.answer').length, 1);
+  assertEqual(s.picks, [null, null, null]);
+  assertEqual(s.choices.length, 6);
+  assert(s.choices.every((c) => typeof c.id === 'string' && typeof c.name === 'string'), 'choices carry id and name');
+  assertEqual(JSON.stringify(s).indexOf('"pic"'), -1, 'no card objects in the view');
+});
+
+test('blink & remember hooks: picks, a moved picture, the check and the reveal', function () {
+  const g = playHooked(true, 3);
+  g.tick(12000);
+  const truth = g.events('bk.flash').map((e) => e.data.id);
+  const choose = function (box, id) {
+    g.boxEls()[box].dispatch('click');
+    assertEqual(g.state().sheet, box);
+    const btn = allEls(g.sb.document.body, (n) => hasClass(n, 'bk-choice')).filter(function (b) {
+      return (b.attributes['aria-label'] || b.ariaLabel || '').indexOf(g.state().choices.find((c) => c.id === id).name) === 0;
+    }).pop();   // the newest sheet (the stub DOM keeps closed ones)
+    assert(btn, 'a choice button for ' + id);
+    btn.dispatch('click');
+  };
+  choose(0, truth[0]);
+  choose(1, truth[0]);                      // moves box 0's picture to box 1
+  assertEqual(g.events('bk.pick').map((e) => [e.data.i, e.data.id, e.data.moved]), [[0, truth[0], -1], [1, truth[0], 0]]);
+  assertEqual(g.state().picks, [null, truth[0], null]);
+  assertEqual(g.state().sheet, -1);
+  choose(0, truth[1]);
+  choose(2, truth[2]);
+  allEls(g.root, (n) => hasClass(n, 'bk-check'))[0].dispatch('click');
+  assertEqual(g.events('bk.check')[0].data, { filled: 3 });
+  g.tick(5000);
+  assertEqual(g.events('bk.reveal').map((e) => [e.data.i, e.data.ok]), [[0, false], [1, false], [2, true]]);
+  const d = g.events('bk.done')[0].data;
+  assertEqual([d.right, d.n], [1, 3]);
+  assert(d.points > 0, 'points for one right');
+  const s = g.state();
+  assertEqual([s.phase, s.right, s.points, s.revealed], ['done', 1, d.points, 3]);
+});
